@@ -389,4 +389,101 @@ class BloggerFeedParserTest {
     assertEquals("Computer Science", post.subjectTag)
     assertTrue(post.publishedEpochMs > 0L)
   }
+
+  @Test
+  fun `computer science posts appear only in computer science and never leak into science`() {
+    val sampleJson =
+      """
+      {
+        "feed": {
+          "entry": [
+            {
+              "id": {"${'$'}t": "cs-10-exact"},
+              "published": {"${'$'}t": "2026-11-26T10:00:00.000Z"},
+              "title": {"${'$'}t": "Networking Basics &amp; HTML Tables"},
+              "content": {"${'$'}t": "<style>.x{color:red}</style><script>var a=1;</script><!-- hidden --><p>Computer networks &amp; protocols.</p>"},
+              "category": [
+                {"term": "Class 10"},
+                {"term": "Computer Science"},
+                {"term": "MCQ"}
+              ]
+            },
+            {
+              "id": {"${'$'}t": "cs-10-compound"},
+              "published": {"${'$'}t": "2026-11-26T09:00:00.000Z"},
+              "title": {"${'$'}t": "Python Functions Practice"},
+              "content": {"${'$'}t": "<p>Functions in Python.</p>"},
+              "category": [
+                {"term": "Class 10 Computer Science"},
+                {"term": "Chapter-wise Notes"}
+              ]
+            },
+            {
+              "id": {"${'$'}t": "cs-10-abbr"},
+              "published": {"${'$'}t": "2026-11-26T08:00:00.000Z"},
+              "title": {"${'$'}t": "SQL Queries Revision"},
+              "content": {"${'$'}t": "<p>Structured Query Language revision.</p>"},
+              "category": [
+                {"term": "Class 10"},
+                {"term": "Comp. Sci."}
+              ]
+            },
+            {
+              "id": {"${'$'}t": "sst-10"},
+              "published": {"${'$'}t": "2026-11-26T07:00:00.000Z"},
+              "title": {"${'$'}t": "Nationalism in India"},
+              "content": {"${'$'}t": "<p>History chapter notes.</p>"},
+              "category": [
+                {"term": "Class 10"},
+                {"term": "Social Science"}
+              ]
+            },
+            {
+              "id": {"${'$'}t": "sci-10"},
+              "published": {"${'$'}t": "2026-11-26T06:00:00.000Z"},
+              "title": {"${'$'}t": "Chemical Reactions and Equations"},
+              "content": {"${'$'}t": "<p>Balanced chemical equations.</p>"},
+              "category": [
+                {"term": "Class 10"},
+                {"term": "Science"}
+              ]
+            },
+            {
+              "id": {"${'$'}t": "it-10"},
+              "published": {"${'$'}t": "2026-11-26T05:00:00.000Z"},
+              "title": {"${'$'}t": "LibreOffice Calc Macros"},
+              "content": {"${'$'}t": "<p>Spreadsheet automation.</p>"},
+              "category": [
+                {"term": "Class 10"},
+                {"term": "Information Technology"},
+                {"term": "Computer"}
+              ]
+            }
+          ]
+        }
+      }
+      """
+        .trimIndent()
+
+    val posts = BloggerFeedParser.parseFeedJson(sampleJson)
+    val state = MainUiState(posts = posts)
+
+    val csPosts = state.postsForSubject("Class 10", "Computer Science").map { it.id }
+    val sciencePosts = state.postsForSubject("Class 10", "Science").map { it.id }
+    val sstPosts = state.postsForSubject("Class 10", "Social Science").map { it.id }
+    val itPosts = state.postsForSubject("Class 10", "Information Technology").map { it.id }
+    val csMcqPosts = state.postsForSubject("Class 10", "Computer Science", "MCQs Practice").map { it.id }
+
+    assertEquals(listOf("cs-10-exact", "cs-10-compound", "cs-10-abbr"), csPosts)
+    assertEquals(listOf("sci-10"), sciencePosts)
+    assertEquals(listOf("sst-10"), sstPosts)
+    assertEquals(listOf("it-10"), itPosts)
+    assertEquals(listOf("cs-10-exact"), csMcqPosts)
+
+    val csExact = posts.first { it.id == "cs-10-exact" }
+    assertEquals("Computer networks & protocols.", csExact.snippet)
+    assertFalse(csExact.snippet.contains("color:red"))
+    assertFalse(csExact.snippet.contains("var a=1"))
+    assertFalse(csExact.snippet.contains("hidden"))
+  }
 }

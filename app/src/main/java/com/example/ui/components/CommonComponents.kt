@@ -31,11 +31,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.ListDensity
 import com.example.data.StudyPost
@@ -263,8 +266,16 @@ fun StudyPostRowCard(
       verticalAlignment = Alignment.Top,
     ) {
       if (!post.thumbnailUrl.isNullOrBlank()) {
+        val context = LocalContext.current
+        val imageRequest =
+          remember(post.thumbnailUrl) {
+            ImageRequest.Builder(context)
+              .data(post.thumbnailUrl)
+              .crossfade(120)
+              .build()
+          }
         AsyncImage(
-          model = post.thumbnailUrl,
+          model = imageRequest,
           contentDescription = post.title,
           contentScale = ContentScale.Crop,
           modifier =

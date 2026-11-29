@@ -115,7 +115,7 @@ fun SearchScreen(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(BundledContent.searchFilterPills) { pill ->
+        items(BundledContent.searchFilterPills, key = { it }, contentType = { "search_pill" }) { pill ->
           val selected = uiState.searchClassFilter == pill
           Surface(
             onClick = { onClassFilterChange(pill) },
@@ -145,7 +145,7 @@ fun SearchScreen(
           )
           Spacer(modifier = Modifier.height(8.dp))
           LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(suggestedTopics) { topic ->
+            items(suggestedTopics, key = { it }, contentType = { "topic_chip" }) { topic ->
               Surface(
                 onClick = { onQueryChange(topic) },
                 shape = RoundedCornerShape(10.dp),
@@ -216,7 +216,7 @@ fun SearchScreen(
         }
       }
     } else {
-      items(results, key = { it.id }) { post ->
+      items(results, key = { it.id }, contentType = { "post_row" }) { post ->
         StudyPostRowCard(
           post = post,
           isSaved = post.id in uiState.preferences.savedPostIds,
@@ -334,7 +334,7 @@ fun SavedScreen(
         }
       }
     } else {
-      items(saved, key = { it.id }) { post ->
+      items(saved, key = { it.id }, contentType = { "post_row" }) { post ->
         StudyPostRowCard(
           post = post,
           isSaved = true,

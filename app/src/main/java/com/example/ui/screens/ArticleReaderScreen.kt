@@ -150,7 +150,10 @@ fun ArticleReaderScreen(
   var showTranslateSheet by remember(post.id) { mutableStateOf(false) }
   var translatedCleanBlocks by remember(post.id) { mutableStateOf<List<ArticleBlock>?>(null) }
   var isTopNavVisible by rememberSaveable(post.id) { mutableStateOf(true) }
-  val cleanBlocks = remember(post.id, post.htmlContent) { ArticleHtmlParser.parse(post) }
+  val cleanBlocks =
+    remember(post.id, post.htmlContent, useFullPostView) {
+      if (useFullPostView) emptyList() else ArticleHtmlParser.parse(post)
+    }
   val isTranslating = translateUiState is TranslateUiState.Loading
   val activeTranslationLanguage =
     (translateUiState as? TranslateUiState.Success)?.result?.targetLanguage
@@ -567,6 +570,8 @@ private fun FullPostHtmlWebView(
         displayTitle = displayTitle,
       )
     }
+  var lastAppliedThemeSig by remember(post.id) { mutableStateOf("") }
+  var lastAppliedTitle by remember(post.id) { mutableStateOf(displayTitle) }
 
   Surface(
     shape = RoundedCornerShape(if (isTopNavVisible) 16.dp else 0.dp),
@@ -686,14 +691,21 @@ private fun FullPostHtmlWebView(
       },
       update = { webView ->
         onWebViewReady(webView)
-        val js =
-          "window.gpApplyTheme && window.gpApplyTheme($fontSizeSp, '$bgHex', '$textHex', '$cardBgHex', '$borderHex', $isDark, $isPaperMode);"
-        webView.evaluateJavascript(js, null)
-        val quotedTitle = JSONObject.quote(displayTitle)
-        webView.evaluateJavascript(
-          "window.gpSetArticleTitle && window.gpSetArticleTitle($quotedTitle);",
-          null,
-        )
+        val themeSig = "$fontSizeSp|$bgHex|$textHex|$cardBgHex|$borderHex|$isDark|$isPaperMode"
+        if (themeSig != lastAppliedThemeSig) {
+          lastAppliedThemeSig = themeSig
+          val js =
+            "window.gpApplyTheme && window.gpApplyTheme($fontSizeSp, '$bgHex', '$textHex', '$cardBgHex', '$borderHex', $isDark, $isPaperMode);"
+          webView.evaluateJavascript(js, null)
+        }
+        if (displayTitle != lastAppliedTitle) {
+          lastAppliedTitle = displayTitle
+          val quotedTitle = JSONObject.quote(displayTitle)
+          webView.evaluateJavascript(
+            "window.gpSetArticleTitle && window.gpSetArticleTitle($quotedTitle);",
+            null,
+          )
+        }
       },
     )
   }

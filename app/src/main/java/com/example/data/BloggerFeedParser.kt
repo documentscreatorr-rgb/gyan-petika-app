@@ -1,7 +1,8 @@
 package com.example.data
 
-import androidx.core.text.HtmlCompat
 import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import org.json.JSONObject
@@ -11,14 +12,460 @@ data class ParsedBloggerFeed(
   val totalResults: Int,
 )
 
+object SubjectMatcher {
+
+  private val SEPARATOR_REGEX = Regex("[-_/|:.,()\\[\\]]+")
+  private val WHITESPACE_REGEX = Regex("\\s+")
+  private val COMPOUND_NON_GENERAL_SCIENCE_REGEX =
+    Regex(
+      "\\b(computer|comp|social|soc|political|pol|home|data|environmental|env|library|forensic|agricultural|life|food|physical|natural|earth|space|applied|pure)\\s*sciences?\\b"
+    )
+
+  private data class SubjectRule(
+    val canonicalName: String,
+    val exactAliases: Set<String>,
+    val labelPatterns: List<Regex>,
+    val titlePatterns: List<Regex>,
+  )
+
+  // Ordered from most specific (multi-word / compound) to general single-word subjects
+  private val subjectRules: List<SubjectRule> =
+    listOf(
+      SubjectRule(
+        canonicalName = "Computer Science",
+        exactAliases =
+          setOf(
+            "computer science",
+            "computerscience",
+            "computer sci",
+            "computer sc",
+            "comp science",
+            "comp sci",
+            "comp sc",
+            "computer applications",
+            "computer application",
+            "cs",
+            "cs 083",
+            "computer science 083",
+            "code 083",
+            "083",
+          ),
+        labelPatterns =
+          listOf(
+            Regex("\\bcomputer\\s*science\\b"),
+            Regex("\\bcomputer\\s+sci\\b"),
+            Regex("\\bcomputer\\s+sc\\b"),
+            Regex("\\bcomp\\s+science\\b"),
+            Regex("\\bcomp\\s+sci\\b"),
+            Regex("\\bcomp\\s+sc\\b"),
+            Regex("\\bcomputer\\s+applications?\\b"),
+            Regex("\\bcs\\s*083\\b"),
+            Regex("\\bcode\\s*083\\b"),
+            Regex("\\b083\\b"),
+            Regex("\\bcomputer\\b"),
+            Regex("\\bcs\\b"),
+          ),
+        titlePatterns =
+          listOf(
+            Regex("\\bcomputer\\s*science\\b"),
+            Regex("\\bcomputer\\s+sci\\b"),
+            Regex("\\bcomputer\\s+sc\\b"),
+            Regex("\\bcomp\\s+science\\b"),
+            Regex("\\bcomp\\s+sci\\b"),
+            Regex("\\bcomputer\\s+applications?\\b"),
+            Regex("\\bcs\\s*083\\b"),
+            Regex("\\bcode\\s*083\\b"),
+          ),
+      ),
+      SubjectRule(
+        canonicalName = "Social Science",
+        exactAliases = setOf("social science", "social studies", "sst", "civics"),
+        labelPatterns =
+          listOf(
+            Regex("\\bsocial\\s+science\\b"),
+            Regex("\\bsocial\\s+studies\\b"),
+            Regex("\\bsst\\b"),
+            Regex("\\bcivics\\b"),
+          ),
+        titlePatterns =
+          listOf(
+            Regex("\\bsocial\\s+science\\b"),
+            Regex("\\bsocial\\s+studies\\b"),
+            Regex("\\bsst\\b"),
+            Regex("\\bcivics\\b"),
+          ),
+      ),
+      SubjectRule(
+        canonicalName = "Political Science",
+        exactAliases = setOf("political science", "pol science", "pol sci"),
+        labelPatterns =
+          listOf(
+            Regex("\\bpolitical\\s+science\\b"),
+            Regex("\\bpol\\s+science\\b"),
+            Regex("\\bpol\\s+sci\\b"),
+          ),
+        titlePatterns =
+          listOf(
+            Regex("\\bpolitical\\s+science\\b"),
+            Regex("\\bpol\\s+science\\b"),
+            Regex("\\bpol\\s+sci\\b"),
+          ),
+      ),
+      SubjectRule(
+        canonicalName = "Information Technology",
+        exactAliases =
+          setOf(
+            "information technology",
+            "it",
+            "it 402",
+            "it (402)",
+            "information technology 402",
+            "information technology (402)",
+            "code 402",
+          ),
+        labelPatterns =
+          listOf(
+            Regex("\\binformation\\s+technology\\b"),
+            Regex("\\bit\\s*\\(?402\\)?\\b"),
+            Regex("\\bcode\\s*402\\b"),
+            Regex("\\b402\\b"),
+            Regex("\\bit\\b"),
+          ),
+        titlePatterns =
+          listOf(
+            Regex("\\binformation\\s+technology\\b"),
+            Regex("\\bit\\s*\\(?402\\)?\\b"),
+            Regex("\\bcode\\s*402\\b"),
+            Regex("\\b402\\b"),
+            Regex("\\bemployability\\b"),
+            Regex("\\bdigital\\s+documentation\\b"),
+            Regex("\\bspreadsheet\\b"),
+            Regex("\\bdatabase\\s+management\\b"),
+            Regex("\\bentrepreneurship\\b"),
+            Regex("\\bhealth,\\s*safety\\b"),
+          ),
+      ),
+      SubjectRule(
+        canonicalName = "Business Studies",
+        exactAliases = setOf("business studies", "bst"),
+        labelPatterns = listOf(Regex("\\bbusiness\\s+studies\\b"), Regex("\\bbst\\b")),
+        titlePatterns = listOf(Regex("\\bbusiness\\s+studies\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Mathematics",
+        exactAliases = setOf("mathematics", "maths", "math"),
+        labelPatterns = listOf(Regex("\\bmathematics\\b"), Regex("\\bmaths\\b"), Regex("\\bmath\\b")),
+        titlePatterns = listOf(Regex("\\bmathematics\\b"), Regex("\\bmaths\\b"), Regex("\\bmath\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Science",
+        exactAliases = setOf("science", "general science"),
+        labelPatterns = listOf(Regex("\\bscience\\b")),
+        titlePatterns = listOf(Regex("\\bscience\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "English",
+        exactAliases = setOf("english"),
+        labelPatterns = listOf(Regex("\\benglish\\b")),
+        titlePatterns = listOf(Regex("\\benglish\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Hindi",
+        exactAliases = setOf("hindi"),
+        labelPatterns = listOf(Regex("\\bhindi\\b")),
+        titlePatterns = listOf(Regex("\\bhindi\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Sanskrit",
+        exactAliases = setOf("sanskrit"),
+        labelPatterns = listOf(Regex("\\bsanskrit\\b")),
+        titlePatterns = listOf(Regex("\\bsanskrit\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Physics",
+        exactAliases = setOf("physics"),
+        labelPatterns = listOf(Regex("\\bphysics\\b")),
+        titlePatterns = listOf(Regex("\\bphysics\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Chemistry",
+        exactAliases = setOf("chemistry"),
+        labelPatterns = listOf(Regex("\\bchemistry\\b")),
+        titlePatterns = listOf(Regex("\\bchemistry\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Biology",
+        exactAliases = setOf("biology"),
+        labelPatterns = listOf(Regex("\\bbiology\\b")),
+        titlePatterns = listOf(Regex("\\bbiology\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Accountancy",
+        exactAliases = setOf("accountancy", "accounts"),
+        labelPatterns = listOf(Regex("\\baccountancy\\b"), Regex("\\baccounts\\b")),
+        titlePatterns = listOf(Regex("\\baccountancy\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Economics",
+        exactAliases = setOf("economics"),
+        labelPatterns = listOf(Regex("\\beconomics\\b")),
+        titlePatterns = listOf(Regex("\\beconomics\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "History",
+        exactAliases = setOf("history"),
+        labelPatterns = listOf(Regex("\\bhistory\\b")),
+        titlePatterns = listOf(Regex("\\bhistory\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Geography",
+        exactAliases = setOf("geography"),
+        labelPatterns = listOf(Regex("\\bgeography\\b")),
+        titlePatterns = listOf(Regex("\\bgeography\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Psychology",
+        exactAliases = setOf("psychology"),
+        labelPatterns = listOf(Regex("\\bpsychology\\b")),
+        titlePatterns = listOf(Regex("\\bpsychology\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Sociology",
+        exactAliases = setOf("sociology"),
+        labelPatterns = listOf(Regex("\\bsociology\\b")),
+        titlePatterns = listOf(Regex("\\bsociology\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Notice",
+        exactAliases = setOf("notice", "notices", "board notice", "board notices"),
+        labelPatterns = listOf(Regex("\\bboard\\s+notices?\\b"), Regex("\\bnotices?\\b")),
+        titlePatterns = listOf(Regex("\\bboard\\s+notices?\\b"), Regex("\\bcbse\\s+notices?\\b")),
+      ),
+      SubjectRule(
+        canonicalName = "Current Affairs",
+        exactAliases = setOf("current affairs"),
+        labelPatterns = listOf(Regex("\\bcurrent\\s+affairs\\b")),
+        titlePatterns = listOf(Regex("\\bcurrent\\s+affairs\\b")),
+      ),
+    )
+
+  private val rulesByName: Map<String, SubjectRule> =
+    subjectRules.associateBy { it.canonicalName.lowercase(Locale.US) }
+
+  private val classPatterns: Map<String, Regex> =
+    mapOf(
+      "class 9" to Regex("\\b(?:class|cbse|std|grade|ncert)\\s*(?:9(?:th)?|ix)\\b|\\b9th\\b"),
+      "class 10" to Regex("\\b(?:class|cbse|std|grade|ncert)\\s*(?:10(?:th)?|x)\\b|\\b10th\\b"),
+      "class 11" to Regex("\\b(?:class|cbse|std|grade|ncert)\\s*(?:11(?:th)?|xi)\\b|\\b11th\\b"),
+      "class 12" to Regex("\\b(?:class|cbse|std|grade|ncert)\\s*(?:12(?:th)?|xii)\\b|\\b12th\\b"),
+    )
+
+  private val class10ItFallbackRegex =
+    Regex("\\b402\\b|\\bemployability\\s+skills\\s*ii\\b")
+
+  fun normalize(text: String): String =
+    WHITESPACE_REGEX
+      .replace(SEPARATOR_REGEX.replace(text.lowercase(Locale.US), " "), " ")
+      .trim()
+
+  private fun sanitizeForRule(normalizedText: String, canonicalName: String): String {
+    if (canonicalName.equals("Science", ignoreCase = true)) {
+      return COMPOUND_NON_GENERAL_SCIENCE_REGEX.replace(normalizedText, " ").trim()
+    }
+    if (canonicalName.equals("Computer Science", ignoreCase = true)) {
+      // Do not steal a label explicitly tagged Information Technology unless it also explicitly says Computer Science
+      if (
+        normalizedText.contains("information technology") &&
+          !normalizedText.contains("computer science")
+      ) {
+        return ""
+      }
+    }
+    return normalizedText
+  }
+
+  private fun matchesRuleText(
+    normalizedText: String,
+    rule: SubjectRule,
+    isTitle: Boolean,
+  ): Boolean {
+    if (normalizedText.isBlank()) return false
+    val candidate = sanitizeForRule(normalizedText, rule.canonicalName)
+    if (candidate.isBlank()) return false
+    if (!isTitle && candidate in rule.exactAliases) return true
+    val patterns = if (isTitle) rule.titlePatterns else rule.labelPatterns
+    return patterns.any { it.containsMatchIn(candidate) }
+  }
+
+  fun detectSubjectTag(labels: List<String>, title: String): String {
+    val normalizedLabels = labels.map(::normalize).filter { it.isNotBlank() }
+
+    // 1. Exact single-subject Blogger label always wins (e.g., "Computer Science", "Science")
+    for (rule in subjectRules) {
+      if (normalizedLabels.any { it in rule.exactAliases }) {
+        return rule.canonicalName
+      }
+    }
+
+    // 2. Compound Blogger labels (e.g., "Class 10 Computer Science", "Class 12 CS Notes")
+    for (rule in subjectRules) {
+      if (normalizedLabels.any { matchesRuleText(it, rule, isTitle = false) }) {
+        return rule.canonicalName
+      }
+    }
+
+    // 3. Fallback to post title only when labels don't specify a known subject
+    val normalizedTitle = normalize(title)
+    for (rule in subjectRules) {
+      if (matchesRuleText(normalizedTitle, rule, isTitle = true)) {
+        return rule.canonicalName
+      }
+    }
+
+    return labels.firstOrNull() ?: "General"
+  }
+
+  fun detectClassTag(labels: List<String>, title: String): String {
+    val normalizedLabels = labels.map(::normalize).filter { it.isNotBlank() }
+    for (label in normalizedLabels) {
+      when {
+        classPatterns.getValue("class 10").containsMatchIn(label) -> return "Class 10"
+        classPatterns.getValue("class 9").containsMatchIn(label) -> return "Class 9"
+        classPatterns.getValue("class 11").containsMatchIn(label) -> return "Class 11"
+        classPatterns.getValue("class 12").containsMatchIn(label) -> return "Class 12"
+      }
+    }
+
+    val normalizedTitle = normalize(title)
+    when {
+      classPatterns.getValue("class 10").containsMatchIn(normalizedTitle) ||
+        class10ItFallbackRegex.containsMatchIn(normalizedTitle) ||
+        normalizedLabels.any { class10ItFallbackRegex.containsMatchIn(it) } -> return "Class 10"
+      classPatterns.getValue("class 9").containsMatchIn(normalizedTitle) -> return "Class 9"
+      classPatterns.getValue("class 11").containsMatchIn(normalizedTitle) -> return "Class 11"
+      classPatterns.getValue("class 12").containsMatchIn(normalizedTitle) -> return "Class 12"
+    }
+
+    val combined = (normalizedLabels.joinToString(" ") + " " + normalizedTitle).trim()
+    return when {
+      combined.contains("board notice") || normalizedLabels.any { it.contains("notice") } -> "Notice"
+      combined.contains("current affairs") -> "Current Affairs"
+      combined.contains("question paper") -> "Question Papers"
+      normalizedLabels.any { it.contains("study material") } -> "Study Material"
+      else -> "General"
+    }
+  }
+
+  fun postMatchesClass(post: StudyPost, className: String): Boolean {
+    if (post.classTag.equals(className, ignoreCase = true)) return true
+    val key = normalize(className)
+    val pattern = classPatterns[key]
+    if (pattern != null) {
+      if (post.labels.any { pattern.containsMatchIn(normalize(it)) }) return true
+      if (pattern.containsMatchIn(normalize(post.title))) return true
+      return false
+    }
+    return post.labels.any { normalize(it).contains(key) }
+  }
+
+  fun postMatchesSubject(post: StudyPost, subjectName: String): Boolean {
+    if (post.subjectTag.equals(subjectName, ignoreCase = true)) return true
+    val targetKey = normalize(subjectName)
+    val rule = rulesByName[targetKey]
+    if (rule != null) {
+      val normalizedLabels = post.labels.map(::normalize).filter { it.isNotBlank() }
+      // Never let generic "computer" label steal a post explicitly labelled Information Technology unless also explicitly Computer Science
+      if (
+        rule.canonicalName.equals("Computer Science", ignoreCase = true) &&
+          normalizedLabels.any { it.contains("information technology") || it == "it" || it.contains("402") } &&
+          normalizedLabels.none {
+            it.contains("computer science") ||
+              it.contains("computerscience") ||
+              it.contains("comp sci") ||
+              it.contains("comp science") ||
+              it == "cs" ||
+              it.contains("083")
+          }
+      ) {
+        return false
+      }
+      if (normalizedLabels.any { matchesRuleText(it, rule, isTitle = false) }) {
+        return true
+      }
+      // Only allow title match if the post wasn't explicitly assigned to another distinct subject
+      val knownOtherSubject =
+        post.subjectTag.isNotBlank() &&
+          !post.subjectTag.equals("General", ignoreCase = true) &&
+          rulesByName.containsKey(normalize(post.subjectTag))
+      if (!knownOtherSubject && matchesRuleText(normalize(post.title), rule, isTitle = true)) {
+        return true
+      }
+      return false
+    }
+    return post.labels.any { it.equals(subjectName, ignoreCase = true) }
+  }
+
+  fun postMatchesCategory(post: StudyPost, categoryTitle: String): Boolean {
+    if (categoryTitle.isBlank() || categoryTitle.equals("All Posts", ignoreCase = true)) return true
+    if (post.materialCategory.equals(categoryTitle, ignoreCase = true)) return true
+    val target = normalize(categoryTitle)
+    return post.labels.any { label ->
+      val norm = normalize(label)
+      norm.contains(target) ||
+        when (target) {
+          "mcqs practice" -> norm.contains("mcq") || norm.contains("quiz")
+          "previous year question papers" ->
+            norm.contains("previous year") || norm.contains("pyq") || norm.contains("question paper") || norm.contains("sample paper")
+          "ncert book and solutions" -> norm.contains("ncert")
+          "important questions" -> norm.contains("important question") || norm.contains("imp question")
+          "chapter wise notes" -> norm.contains("notes") || norm.contains("chapter wise")
+          else -> false
+        }
+    }
+  }
+}
+
 object BloggerFeedParser {
 
-  private val isoFormats =
-    listOf(
-      "yyyy-MM-dd'T'HH:mm:ss.SSSXXX",
-      "yyyy-MM-dd'T'HH:mm:ssXXX",
-      "yyyy-MM-dd'T'HH:mm:ss.SSSZ",
-      "yyyy-MM-dd'T'HH:mm:ssZ",
+  private val TAG_REGEX = Regex("(?s)<[^>]+>")
+  private val ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);")
+  private val FIRST_IMG_REGEX = Regex("(?is)<img[^>]+src=[\"']([^\"']+)[\"']")
+  private val UNIT_REGEX =
+    Regex("(Part\\s*[AB]\\s*[-—:]*\\s*Unit\\s*\\d+|Unit\\s*\\d+|Session\\s*[:\\s]*\\d+)", RegexOption.IGNORE_CASE)
+  private val ISO_DATE_REGEX =
+    Regex("^(\\d{4})-(\\d{2})-(\\d{2})T(\\d{2}):(\\d{2}):(\\d{2})(?:\\.(\\d{1,3})\\d*)?(Z|[+-]\\d{2}:?\\d{2})?$")
+  private val WHITESPACE_REGEX = Regex("\\s+")
+
+  private val shortDateFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("MMM d, yyyy", Locale.US) }
+  private val longDateFormatter =
+    ThreadLocal.withInitial { SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US) }
+
+  private val NAMED_ENTITIES =
+    mapOf(
+      "amp" to "&",
+      "lt" to "<",
+      "gt" to ">",
+      "quot" to "\"",
+      "apos" to "'",
+      "nbsp" to " ",
+      "mdash" to "—",
+      "ndash" to "–",
+      "bull" to "•",
+      "hellip" to "…",
+      "lsquo" to "‘",
+      "rsquo" to "’",
+      "ldquo" to "“",
+      "rdquo" to "”",
+      "copy" to "©",
+      "reg" to "®",
+      "trade" to "™",
+      "times" to "×",
+      "divide" to "÷",
+      "rarr" to "→",
+      "larr" to "←",
+      "deg" to "°",
+      "plusmn" to "±",
     )
 
   fun parseFeedWithMetadata(rawJson: String): ParsedBloggerFeed {
@@ -92,7 +539,7 @@ object BloggerFeedParser {
         ?.replace("/s72-c/", "/s400/")
     val firstImgThumb =
       if (mediaThumb == null) {
-        Regex("(?is)<img[^>]+src=[\"']([^\"']+)[\"']")
+        FIRST_IMG_REGEX
           .find(htmlContent)
           ?.groupValues
           ?.getOrNull(1)
@@ -111,21 +558,26 @@ object BloggerFeedParser {
       }
     }
 
-    val classTag = detectClassTag(labels, title)
-    val subjectTag = detectSubjectTag(labels, title)
+    val classTag = SubjectMatcher.detectClassTag(labels, title)
+    val subjectTag = SubjectMatcher.detectSubjectTag(labels, title)
     val materialCategory = detectMaterialCategory(labels, title)
     val subLabel = detectSubLabel(labels, title, materialCategory)
     val categoryLabel = buildCategoryLabel(classTag, subjectTag)
 
-    val plainText = cleanText(stripHtml(htmlContent))
-    val snippet =
-      if (plainText.length > 180) {
-        plainText.take(177).trimEnd() + "…"
+    val (rawSnippet, wordCount) = extractSnippetAndWordCount(htmlContent, maxSnippetChars = 260)
+    val decodedSnippet =
+      if ('&' in rawSnippet) {
+        WHITESPACE_REGEX.replace(decodeHtmlEntities(rawSnippet).replace('\u00A0', ' '), " ").trim()
       } else {
-        plainText.ifBlank { "$classTag • $subjectTag study notes and revision material." }
+        rawSnippet
+      }
+    val snippet =
+      if (decodedSnippet.length > 180) {
+        decodedSnippet.take(177).trimEnd() + "…"
+      } else {
+        decodedSnippet.ifBlank { "$classTag • $subjectTag study notes and revision material." }
       }
 
-    val wordCount = plainText.split(Regex("\\s+")).count { it.isNotBlank() }
     val minutes = (wordCount / 180).coerceAtLeast(3)
     val readTime = "$minutes min read"
 
@@ -155,123 +607,196 @@ object BloggerFeedParser {
 
   fun cleanText(input: String): String {
     if (input.isBlank()) return ""
-    val decoded = HtmlCompat.fromHtml(input, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
-    return decoded
-      .replace('\u00A0', ' ')
-      .replace(Regex("\\s+"), " ")
-      .trim()
+    val noTags = if ('<' in input) TAG_REGEX.replace(input, " ") else input
+    val decoded = if ('&' in noTags) decodeHtmlEntities(noTags) else noTags
+    return WHITESPACE_REGEX.replace(decoded.replace('\u00A0', ' '), " ").trim()
   }
 
-  private fun stripHtml(html: String): String {
-    if (html.isBlank()) return ""
-    val noScripts =
-      html
-        .replace(Regex("(?is)<style[^>]*>.*?</style>"), " ")
-        .replace(Regex("(?is)<script[^>]*>.*?</script>"), " ")
-    return HtmlCompat.fromHtml(noScripts, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
+  private fun extractSnippetAndWordCount(
+    html: String,
+    maxSnippetChars: Int,
+  ): Pair<String, Int> {
+    if (html.isBlank()) return "" to 0
+    val len = html.length
+    val snippet = StringBuilder(maxSnippetChars + 16)
+    var i = 0
+    var words = 0
+    var inWord = false
+    var lastWasSpace = true
+
+    while (i < len) {
+      val c = html[i]
+      if (c == '<') {
+        if (i + 3 < len && html[i + 1] == '!' && html[i + 2] == '-' && html[i + 3] == '-') {
+          val endComment = html.indexOf("-->", i + 4)
+          i = if (endComment >= 0) endComment + 3 else len
+          inWord = false
+          continue
+        }
+        val tagEnd = html.indexOf('>', i + 1)
+        if (tagEnd < 0) break
+
+        // Detect <script ...> or <style ...> and skip entire block without regex allocations
+        if (matchesTagName(html, i + 1, "script")) {
+          val closeIdx = indexOfClosingTag(html, tagEnd + 1, "</script")
+          i = if (closeIdx >= 0) closeIdx else len
+          inWord = false
+          continue
+        }
+        if (matchesTagName(html, i + 1, "style")) {
+          val closeIdx = indexOfClosingTag(html, tagEnd + 1, "</style")
+          i = if (closeIdx >= 0) closeIdx else len
+          inWord = false
+          continue
+        }
+
+        if (inWord) {
+          inWord = false
+        }
+        if (snippet.length < maxSnippetChars && !lastWasSpace) {
+          snippet.append(' ')
+          lastWasSpace = true
+        }
+        i = tagEnd + 1
+        continue
+      }
+
+      val isWs = c.isWhitespace() || c == '\u00A0'
+      if (isWs) {
+        inWord = false
+        if (snippet.length < maxSnippetChars && !lastWasSpace) {
+          snippet.append(' ')
+          lastWasSpace = true
+        }
+      } else {
+        if (!inWord) {
+          words++
+          inWord = true
+        }
+        if (snippet.length < maxSnippetChars) {
+          snippet.append(c)
+          lastWasSpace = false
+        }
+      }
+      i++
+    }
+
+    return snippet.toString().trim() to words
   }
+
+  private fun matchesTagName(html: String, start: Int, tagName: String): Boolean {
+    val end = start + tagName.length
+    if (end > html.length) return false
+    for (k in tagName.indices) {
+      if (html[start + k].lowercaseChar() != tagName[k]) return false
+    }
+    if (end == html.length) return true
+    val next = html[end]
+    return next == '>' || next == '/' || next.isWhitespace()
+  }
+
+  private fun indexOfClosingTag(html: String, fromIndex: Int, closingPrefix: String): Int {
+    val idx = html.indexOf(closingPrefix, startIndex = fromIndex, ignoreCase = true)
+    if (idx < 0) return -1
+    val closeAngle = html.indexOf('>', idx + closingPrefix.length)
+    return if (closeAngle >= 0) closeAngle + 1 else html.length
+  }
+
+  private fun decodeHtmlEntities(text: String): String =
+    ENTITY_REGEX.replace(text) { match ->
+      val token = match.groupValues[1]
+      when {
+        token.startsWith("#x", ignoreCase = true) -> {
+          val cp = token.substring(2).toIntOrNull(16)
+          if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else match.value
+        }
+        token.startsWith("#") -> {
+          val cp = token.substring(1).toIntOrNull(10)
+          if (cp != null && Character.isValidCodePoint(cp)) String(Character.toChars(cp)) else match.value
+        }
+        else -> NAMED_ENTITIES[token.lowercase(Locale.US)] ?: match.value
+      }
+    }
 
   private fun parsePublishedEpochMs(raw: String): Long {
     val trimmed = raw.trim()
     if (trimmed.isBlank()) return 0L
-    for (pattern in isoFormats) {
-      try {
-        val parser = SimpleDateFormat(pattern, Locale.US)
-        parser.timeZone = TimeZone.getTimeZone("UTC")
-        val date = parser.parse(trimmed)
-        if (date != null) return date.time
-      } catch (_: Exception) {}
+    val match = ISO_DATE_REGEX.matchEntire(trimmed) ?: return 0L
+    val year = match.groupValues[1].toIntOrNull() ?: return 0L
+    val month = match.groupValues[2].toIntOrNull() ?: return 0L
+    val day = match.groupValues[3].toIntOrNull() ?: return 0L
+    val hour = match.groupValues[4].toIntOrNull() ?: return 0L
+    val minute = match.groupValues[5].toIntOrNull() ?: return 0L
+    val second = match.groupValues[6].toIntOrNull() ?: return 0L
+    val millisRaw = match.groupValues[7]
+    val millis =
+      if (millisRaw.isEmpty()) 0
+      else millisRaw.padEnd(3, '0').toIntOrNull() ?: 0
+
+    val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
+    cal.clear()
+    cal.set(year, month - 1, day, hour, minute, second)
+    cal.set(Calendar.MILLISECOND, millis)
+    var epoch = cal.timeInMillis
+
+    val tz = match.groupValues[8]
+    if (tz.isNotEmpty() && tz != "Z" && tz != "z") {
+      val sign = if (tz[0] == '-') -1 else 1
+      val digits = tz.substring(1).replace(":", "")
+      if (digits.length == 4) {
+        val tzHours = digits.substring(0, 2).toIntOrNull() ?: 0
+        val tzMins = digits.substring(2, 4).toIntOrNull() ?: 0
+        val offsetMs = sign * ((tzHours * 60L + tzMins) * 60_000L)
+        epoch -= offsetMs
+      }
     }
-    val normalized =
-      trimmed
-        .replace(Regex("Z$", RegexOption.IGNORE_CASE), "+0000")
-        .replace(Regex("([+-]\\d{2}):(\\d{2})$"), "$1$2")
-    for (pattern in listOf("yyyy-MM-dd'T'HH:mm:ss.SSSZ", "yyyy-MM-dd'T'HH:mm:ssZ")) {
-      try {
-        val parser = SimpleDateFormat(pattern, Locale.US)
-        parser.timeZone = TimeZone.getTimeZone("UTC")
-        val date = parser.parse(normalized)
-        if (date != null) return date.time
-      } catch (_: Exception) {}
-    }
-    return 0L
+    return epoch
   }
 
   private fun formatPublishedDate(epochMs: Long): Pair<String, String> {
     if (epochMs > 0L) {
-      val date = java.util.Date(epochMs)
-      val shortFmt = SimpleDateFormat("MMM d, yyyy", Locale.US)
-      val longFmt = SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US)
-      return shortFmt.format(date) to longFmt.format(date)
+      val date = Date(epochMs)
+      val shortText = shortDateFormatter.get()?.format(date) ?: "Nov 13, 2026"
+      val longText = longDateFormatter.get()?.format(date) ?: "Friday, November 13, 2026"
+      return shortText to longText
     }
     return "Nov 13, 2026" to "Friday, November 13, 2026"
   }
 
-  private fun detectClassTag(labels: List<String>, title: String): String {
-    val combined = (labels.joinToString(" ") + " " + title).lowercase(Locale.US)
-    return when {
-      Regex("\\bclass\\s*10\\b|\\b10th\\b|\\b402\\b|employability\\s*skills\\s*-\\s*ii").containsMatchIn(combined) -> "Class 10"
-      Regex("\\bclass\\s*9\\b|\\b9th\\b").containsMatchIn(combined) -> "Class 9"
-      Regex("\\bclass\\s*11\\b|\\b11th\\b").containsMatchIn(combined) -> "Class 11"
-      Regex("\\bclass\\s*12\\b|\\b12th\\b").containsMatchIn(combined) -> "Class 12"
-      combined.contains("board notice") || labels.any { it.contains("notice", ignoreCase = true) } -> "Notice"
-      combined.contains("current affairs") -> "Current Affairs"
-      combined.contains("question paper") -> "Question Papers"
-      labels.any { it.contains("study material", ignoreCase = true) } -> "Study Material"
-      else -> "General"
-    }
-  }
-
-  private fun detectSubjectTag(labels: List<String>, title: String): String {
-    val combined = (labels.joinToString(" ") + " " + title).lowercase(Locale.US)
-    val orderedSubjects =
-      listOf(
-        "Information Technology" to listOf("information technology", "it (402)", "402", "employability", "digital documentation", "spreadsheet", "database management", "entrepreneurship", "health, safety"),
-        "Computer Science" to listOf("computer science", "cs (083)", "code 083", "computer applications"),
-        "Mathematics" to listOf("mathematics", "maths", "math"),
-        "Science" to listOf("science"),
-        "Social Science" to listOf("social science", "sst", "civics"),
-        "English" to listOf("english"),
-        "Hindi" to listOf("hindi"),
-        "Sanskrit" to listOf("sanskrit"),
-        "Physics" to listOf("physics"),
-        "Chemistry" to listOf("chemistry"),
-        "Biology" to listOf("biology"),
-        "Accountancy" to listOf("accountancy"),
-        "Business Studies" to listOf("business studies"),
-        "Economics" to listOf("economics"),
-        "History" to listOf("history"),
-        "Political Science" to listOf("political science"),
-        "Geography" to listOf("geography"),
-        "Psychology" to listOf("psychology"),
-        "Sociology" to listOf("sociology"),
-        "Notice" to listOf("board notice", "board notices", "notice", "notices"),
-        "Current Affairs" to listOf("current affairs"),
-      )
-    for ((subject, keywords) in orderedSubjects) {
-      if (keywords.any { combined.contains(it) }) {
-        return subject
-      }
-    }
-    return labels.firstOrNull() ?: "General"
-  }
-
   private fun detectMaterialCategory(labels: List<String>, title: String): String {
-    val combined = (labels.joinToString(" ") + " " + title).lowercase(Locale.US)
+    val labelText = labels.joinToString(" ").lowercase(Locale.US)
+    val fromLabel =
+      when {
+        labelText.contains("mcq") || labelText.contains("quiz") -> "MCQs Practice"
+        labelText.contains("previous year") ||
+          labelText.contains("question paper") ||
+          labelText.contains("pyq") ||
+          labelText.contains("sample paper") -> "Previous Year Question Papers"
+        labelText.contains("ncert") -> "NCERT Book and Solutions"
+        labelText.contains("important question") || labelText.contains("imp question") ->
+          "Important Questions"
+        labelText.contains("chapter-wise") || labelText.contains("chapter wise") || labelText.contains("notes") ->
+          "Chapter-wise Notes"
+        else -> null
+      }
+    if (fromLabel != null) return fromLabel
+
+    val titleLower = title.lowercase(Locale.US)
     return when {
-      combined.contains("mcq") -> "MCQs Practice"
-      combined.contains("previous year") || combined.contains("question paper") || combined.contains("pyq") ->
-        "Previous Year Question Papers"
-      combined.contains("ncert") -> "NCERT Book and Solutions"
-      combined.contains("important question") -> "Important Questions"
+      titleLower.contains("mcq") || titleLower.contains("quiz") -> "MCQs Practice"
+      titleLower.contains("previous year") ||
+        titleLower.contains("question paper") ||
+        titleLower.contains("pyq") ||
+        titleLower.contains("sample paper") -> "Previous Year Question Papers"
+      titleLower.contains("ncert") -> "NCERT Book and Solutions"
+      titleLower.contains("important question") -> "Important Questions"
       else -> "Chapter-wise Notes"
     }
   }
 
   private fun detectSubLabel(labels: List<String>, title: String, fallback: String): String {
-    val unitMatch = Regex("(Part\\s*[AB]\\s*[-—:]*\\s*Unit\\s*\\d+|Unit\\s*\\d+|Session\\s*[:\\s]*\\d+)", RegexOption.IGNORE_CASE)
-      .find(title)
-    if (unitMatch != null) return unitMatch.value.replace(Regex("\\s+"), " ").trim()
+    val unitMatch = UNIT_REGEX.find(title)
+    if (unitMatch != null) return WHITESPACE_REGEX.replace(unitMatch.value, " ").trim()
     val conciseLabel = labels.firstOrNull { !it.startsWith("Class ", ignoreCase = true) }
     return conciseLabel ?: fallback
   }

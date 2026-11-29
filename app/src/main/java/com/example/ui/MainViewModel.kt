@@ -12,11 +12,13 @@ import com.example.data.PreferencesRepository
 import com.example.data.StandardTranslationRepository
 import com.example.data.StudyPost
 import com.example.data.StudyRepository
+import com.example.data.SubjectMatcher
 import com.example.data.TextSizePreset
 import com.example.data.TranslationLanguage
 import com.example.data.TranslationResult
 import com.example.data.UserPreferences
 import com.example.ui.theme.AppThemeMode
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
@@ -55,31 +57,34 @@ data class MainUiState(
   val syncStatus: FeedSyncStatus = FeedSyncStatus(cachedPostsCount = BundledContent.fallbackPosts.size),
   val statusBannerMessage: String? = null,
 ) {
-  val recentFilteredPosts: List<StudyPost>
-    get() =
-      if (selectedClassFilter == "All") {
-        posts
-      } else {
-        posts.filter { post -> matchesFilterPill(post, selectedClassFilter) }
-      }
+  val postsById: Map<String, StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
+    posts.associateBy { it.id }
+  }
 
-  val searchResults: List<StudyPost>
-    get() {
-      val q = searchQuery.trim().lowercase()
-      return posts.filter { post ->
-        val classMatches =
-          searchClassFilter == "All" || matchesFilterPill(post, searchClassFilter)
-        val queryMatches =
-          q.isBlank() ||
-            post.title.lowercase().contains(q) ||
-            post.subjectTag.lowercase().contains(q) ||
-            post.categoryLabel.lowercase().contains(q) ||
-            post.subLabel.lowercase().contains(q) ||
-            post.snippet.lowercase().contains(q) ||
-            post.labels.any { it.lowercase().contains(q) }
-        classMatches && queryMatches
-      }
+  val recentFilteredPosts: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
+    if (selectedClassFilter == "All") {
+      posts
+    } else {
+      posts.filter { post -> matchesFilterPill(post, selectedClassFilter) }
     }
+  }
+
+  val searchResults: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
+    val q = searchQuery.trim().lowercase()
+    posts.filter { post ->
+      val classMatches =
+        searchClassFilter == "All" || matchesFilterPill(post, searchClassFilter)
+      val queryMatches =
+        q.isBlank() ||
+          post.title.lowercase().contains(q) ||
+          post.subjectTag.lowercase().contains(q) ||
+          post.categoryLabel.lowercase().contains(q) ||
+          post.subLabel.lowercase().contains(q) ||
+          post.snippet.lowercase().contains(q) ||
+          post.labels.any { it.lowercase().contains(q) }
+      classMatches && queryMatches
+    }
+  }
 
   private fun matchesFilterPill(post: StudyPost, filter: String): Boolean {
     if (filter.equals("Study Material", ignoreCase = true)) {
@@ -90,10 +95,9 @@ data class MainUiState(
     }
 
     val labelOrTitleMatch =
-      post.classTag.equals(filter, ignoreCase = true) ||
-        post.subjectTag.equals(filter, ignoreCase = true) ||
-        post.materialCategory.equals(filter, ignoreCase = true) ||
-        post.labels.any { it.equals(filter, ignoreCase = true) || it.contains(filter, ignoreCase = true) }
+      SubjectMatcher.postMatchesClass(post, filter) ||
+        SubjectMatcher.postMatchesSubject(post, filter) ||
+        post.materialCategory.equals(filter, ignoreCase = true)
 
     if (labelOrTitleMatch) return true
 
@@ -121,13 +125,29 @@ data class MainUiState(
     }
   }
 
-  val noticePosts: List<StudyPost>
-    get() =
+  fun postsForSubject(
+    className: String,
+    subjectName: String,
+    categoryTitle: String? = null,
+  ): List<StudyPost> {
+    val exactSubject =
       posts.filter { post ->
-        post.labels.any { label ->
-          label.trim().equals("Notice", ignoreCase = true)
-        }
+        SubjectMatcher.postMatchesClass(post, className) &&
+          SubjectMatcher.postMatchesSubject(post, subjectName)
       }
+    if (categoryTitle.isNullOrBlank() || categoryTitle.equals("All Posts", ignoreCase = true)) {
+      return exactSubject
+    }
+    return exactSubject.filter { post -> SubjectMatcher.postMatchesCategory(post, categoryTitle) }
+  }
+
+  val noticePosts: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
+    posts.filter { post ->
+      post.labels.any { label ->
+        label.trim().equals("Notice", ignoreCase = true)
+      }
+    }
+  }
 
   fun lastDayNotices(nowMs: Long = System.currentTimeMillis()): List<StudyPost> {
     val cutoffMs = nowMs - ONE_DAY_MILLIS
@@ -140,14 +160,12 @@ data class MainUiState(
     const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
   }
 
-  val savedPosts: List<StudyPost>
-    get() = posts.filter { it.id in preferences.savedPostIds }
+  val savedPosts: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
+    posts.filter { it.id in preferences.savedPostIds }
+  }
 
   fun countForClass(className: String): Int =
-    posts.count { post ->
-      post.classTag.equals(className, ignoreCase = true) ||
-        post.labels.any { it.contains(className, ignoreCase = true) }
-    }
+    posts.count { post -> SubjectMatcher.postMatchesClass(post, className) }
 
   val class10Count: Int
     get() {
@@ -172,6 +190,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val translateUiState: StateFlow<TranslateUiState> = _translateUiState.asStateFlow()
   private var translateJob: Job? = null
   private val translationCache = mutableMapOf<String, TranslationResult>()
+  private val liveSyncApplied = AtomicBoolean(false)
+  private val syncInFlight = AtomicBoolean(false)
+  @Volatile private var lastAutoSyncCompletedMs: Long = 0L
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepository.preferencesFlow.stateIn(
@@ -215,10 +236,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
   init {
+    // Launch instant cache read and silent live sync in parallel at t = 0ms
     viewModelScope.launch {
       val cached = studyRepository.loadCachedOrBundledPosts()
-      _posts.value = cached
-      _syncStatus.update { it.copy(cachedPostsCount = cached.size) }
+      if (!liveSyncApplied.get() && cached.isNotEmpty()) {
+        _posts.value = cached
+        _syncStatus.update { it.copy(cachedPostsCount = cached.size) }
+      }
+    }
+    syncFeed(silent = true)
+  }
+
+  fun autoSyncIfStale(minIntervalMs: Long = 15_000L) {
+    val now = System.currentTimeMillis()
+    if (now - lastAutoSyncCompletedMs >= minIntervalMs) {
       syncFeed(silent = true)
     }
   }
@@ -249,7 +280,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun findPostById(postId: String): StudyPost? = _posts.value.firstOrNull { it.id == postId }
+  fun findPostById(postId: String): StudyPost? =
+    uiState.value.postsById[postId] ?: _posts.value.firstOrNull { it.id == postId }
 
   fun findPostByUrl(url: String): StudyPost? {
     fun normalizeUrl(raw: String): String =
@@ -264,60 +296,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
   }
 
-  fun postsForSubject(className: String, subjectName: String, categoryTitle: String? = null): List<StudyPost> {
-    val exactSubject =
-      _posts.value.filter { post ->
-        val classMatch =
-          post.classTag.equals(className, ignoreCase = true) ||
-            post.labels.any { it.contains(className, ignoreCase = true) }
-        val subjectMatch =
-          post.subjectTag.equals(subjectName, ignoreCase = true) ||
-            post.labels.any { it.contains(subjectName, ignoreCase = true) } ||
-            post.title.contains(subjectName, ignoreCase = true)
-        classMatch && subjectMatch
-      }
-    if (categoryTitle.isNullOrBlank() || categoryTitle == "All Posts") {
-      return exactSubject
-    }
-    return exactSubject.filter { post ->
-      post.materialCategory.equals(categoryTitle, ignoreCase = true) ||
-        post.labels.any { it.contains(categoryTitle, ignoreCase = true) }
-    }
-  }
+  fun postsForSubject(className: String, subjectName: String, categoryTitle: String? = null): List<StudyPost> =
+    uiState.value.postsForSubject(className, subjectName, categoryTitle)
 
   fun syncFeed(silent: Boolean = false) {
+    if (!syncInFlight.compareAndSet(false, true)) return
     viewModelScope.launch {
-      _syncStatus.update { it.copy(isSyncing = true, lastError = null) }
-      val autoCache = preferences.value.autoCacheOffline
-      val result = studyRepository.syncLiveFeed(autoCacheOffline = autoCache)
-      result
-        .onSuccess { livePosts ->
-          _posts.value = livePosts
-          prefsRepository.updateLastSync(System.currentTimeMillis())
-          _syncStatus.update {
-            it.copy(
-              isSyncing = false,
-              isLiveConnected = true,
-              cachedPostsCount = livePosts.size,
-              lastError = null,
-            )
-          }
-          if (!silent) {
-            _statusBannerMessage.value = "Synced ${livePosts.size} live posts from gyanpetika.blogspot.com."
-          }
+      try {
+        if (!silent) {
+          _syncStatus.update { it.copy(isSyncing = true, lastError = null) }
         }
-        .onFailure { err ->
-          _syncStatus.update {
-            it.copy(
-              isSyncing = false,
-              isLiveConnected = false,
-              lastError = err.message,
-            )
+        val autoCache = preferences.value.autoCacheOffline
+        val result =
+          studyRepository.syncLiveFeed(
+            autoCacheOffline = autoCache,
+            onPostsReady = { livePosts ->
+              liveSyncApplied.set(true)
+              _posts.value = livePosts
+              _syncStatus.update {
+                it.copy(
+                  isSyncing = false,
+                  isLiveConnected = true,
+                  cachedPostsCount = livePosts.size,
+                  lastError = null,
+                )
+              }
+            },
+          )
+        result
+          .onSuccess { livePosts ->
+            lastAutoSyncCompletedMs = System.currentTimeMillis()
+            prefsRepository.updateLastSync(lastAutoSyncCompletedMs)
+            if (!silent) {
+              _statusBannerMessage.value = "Synced ${livePosts.size} live posts from gyanpetika.blogspot.com."
+            }
           }
-          if (!silent) {
-            _statusBannerMessage.value = "Offline mode active — showing cached study notes."
+          .onFailure { err ->
+            _syncStatus.update {
+              it.copy(
+                isSyncing = false,
+                isLiveConnected = false,
+                lastError = err.message,
+              )
+            }
+            if (!silent) {
+              _statusBannerMessage.value = "Offline mode active — showing cached study notes."
+            }
           }
-        }
+      } finally {
+        syncInFlight.set(false)
+      }
     }
   }
 

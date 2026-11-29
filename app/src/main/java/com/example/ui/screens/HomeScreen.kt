@@ -115,7 +115,7 @@ fun HomeScreen(
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
-        items(BundledContent.classFilterPills) { pill ->
+        items(BundledContent.classFilterPills, key = { it }, contentType = { "filter_pill" }) { pill ->
           val selected = uiState.selectedClassFilter == pill
           Surface(
             onClick = { onSelectClassPill(pill) },
@@ -311,7 +311,7 @@ fun HomeScreen(
           }
         }
       } else {
-        items(filteredPosts, key = { it.id }) { post ->
+        items(filteredPosts, key = { it.id }, contentType = { "post_row" }) { post ->
           StudyPostRowCard(
             post = post,
             isSaved = post.id in uiState.preferences.savedPostIds,
@@ -335,7 +335,7 @@ private fun HomeNoticeSection(
   modifier: Modifier = Modifier,
 ) {
   val extended = LocalGyanExtendedColors.current
-  val recentNotices = allNotices.take(5)
+  val recentNotices = remember(allNotices) { allNotices.take(5) }
 
   Column(modifier = modifier.fillMaxWidth()) {
     Row(

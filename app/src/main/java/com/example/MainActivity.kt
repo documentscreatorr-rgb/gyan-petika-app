@@ -6,6 +6,12 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -37,6 +43,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +57,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -156,6 +166,18 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
   val currentRoute = navBackStackEntry?.destination?.route
   val snackbarHostState = remember { SnackbarHostState() }
   var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+
+  DisposableEffect(lifecycleOwner, viewModel) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          viewModel.autoSyncIfStale(minIntervalMs = 15_000L)
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   LaunchedEffect(uiState.statusBannerMessage) {
     val msg = uiState.statusBannerMessage
@@ -169,6 +191,7 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
     currentRoute == Routes.HOME || currentRoute == Routes.SEARCH || currentRoute == Routes.SAVED
 
   fun navigateToTab(route: String) {
+    if (currentRoute == route) return
     navController.navigate(route) {
       popUpTo(navController.graph.findStartDestination().id) { saveState = true }
       launchSingleTop = true
@@ -176,8 +199,20 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
     }
   }
 
+  fun navigateSingleTop(route: String) {
+    navController.navigate(route) {
+      launchSingleTop = true
+    }
+  }
+
+  fun safePopBackStack() {
+    if (navController.currentBackStackEntry?.lifecycle?.currentState == Lifecycle.State.RESUMED) {
+      navController.popBackStack()
+    }
+  }
+
   fun openPost(post: StudyPost) {
-    navController.navigate(Routes.reader(post.id))
+    navigateSingleTop(Routes.reader(post.id))
   }
 
   BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -264,18 +299,40 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
             navController = navController,
             startDestination = Routes.HOME,
             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
+            enterTransition = {
+              fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(animationSpec = tween(190, easing = FastOutSlowInEasing)) {
+                  it / 16
+                }
+            },
+            exitTransition = {
+              fadeOut(animationSpec = tween(130, easing = FastOutSlowInEasing))
+            },
+            popEnterTransition = {
+              fadeIn(animationSpec = tween(150, easing = FastOutSlowInEasing))
+            },
+            popExitTransition = {
+              fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
+                slideOutHorizontally(animationSpec = tween(170, easing = FastOutSlowInEasing)) {
+                  it / 16
+                }
+            },
           ) {
-            composable(Routes.HOME) {
+            composable(
+              route = Routes.HOME,
+              enterTransition = { fadeIn(animationSpec = tween(130)) },
+              exitTransition = { fadeOut(animationSpec = tween(110)) },
+            ) {
               HomeScreen(
                 uiState = uiState,
                 onSettingsClick = { showSettingsSheet = true },
                 onSearchClick = { navigateToTab(Routes.SEARCH) },
                 onSelectClassPill = viewModel::selectClassFilter,
                 onOpenClassHub = { className ->
-                  navController.navigate(Routes.classHub(className))
+                  navigateSingleTop(Routes.classHub(className))
                 },
                 onViewAllNoticesClick = {
-                  navController.navigate(Routes.NOTICES)
+                  navigateSingleTop(Routes.NOTICES)
                 },
                 onOpenPost = ::openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
@@ -286,14 +343,18 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
             composable(Routes.NOTICES) {
               NoticesScreen(
                 uiState = uiState,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = ::safePopBackStack,
                 onOpenPost = ::openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
-                onAutoSync = { viewModel.syncFeed(silent = true) },
+                onAutoSync = { viewModel.autoSyncIfStale(minIntervalMs = 15_000L) },
               )
             }
 
-            composable(Routes.SEARCH) {
+            composable(
+              route = Routes.SEARCH,
+              enterTransition = { fadeIn(animationSpec = tween(130)) },
+              exitTransition = { fadeOut(animationSpec = tween(110)) },
+            ) {
               SearchScreen(
                 uiState = uiState,
                 onQueryChange = viewModel::updateSearchQuery,
@@ -304,7 +365,11 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
               )
             }
 
-            composable(Routes.SAVED) {
+            composable(
+              route = Routes.SAVED,
+              enterTransition = { fadeIn(animationSpec = tween(130)) },
+              exitTransition = { fadeOut(animationSpec = tween(110)) },
+            ) {
               SavedScreen(
                 uiState = uiState,
                 onSettingsClick = { showSettingsSheet = true },
@@ -321,9 +386,9 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
               val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
               ClassHubScreen(
                 className = className,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = ::safePopBackStack,
                 onSelectSubject = { subject ->
-                  navController.navigate(Routes.subjectDetail(className, subject.name))
+                  navigateSingleTop(Routes.subjectDetail(className, subject.name))
                 },
               )
             }
@@ -348,9 +413,9 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                 className = className,
                 subjectName = subjectName,
                 allSubjectPosts = subjectPosts,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = ::safePopBackStack,
                 onOpenCategory = { categoryTitle ->
-                  navController.navigate(Routes.categoryPosts(className, subjectName, categoryTitle))
+                  navigateSingleTop(Routes.categoryPosts(className, subjectName, categoryTitle))
                 },
               )
             }
@@ -387,12 +452,13 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                 allSubjectPosts = allSubjectPosts,
                 savedPostIds = uiState.preferences.savedPostIds,
                 density = uiState.preferences.listDensity,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = ::safePopBackStack,
                 onOpenPost = ::openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
                 onShowAllSubjectPosts = {
                   navController.navigate(Routes.categoryPosts(className, subjectName, "All Posts")) {
                     popUpTo(Routes.subjectDetail(className, subjectName)) { inclusive = false }
+                    launchSingleTop = true
                   }
                 },
               )
@@ -412,7 +478,7 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                 post = post,
                 preferences = uiState.preferences,
                 translateUiState = translateUiState,
-                onBackClick = { navController.popBackStack() },
+                onBackClick = ::safePopBackStack,
                 onFontDecrease = { viewModel.stepReaderFontSize(-2) },
                 onFontIncrease = { viewModel.stepReaderFontSize(2) },
                 onTogglePaperMode = {

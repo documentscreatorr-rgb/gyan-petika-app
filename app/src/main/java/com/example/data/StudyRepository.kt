@@ -4,7 +4,12 @@ import android.content.Context
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -14,8 +19,16 @@ class StudyRepository(private val context: Context) {
 
   private val httpClient =
     OkHttpClient.Builder()
-      .connectTimeout(12, TimeUnit.SECONDS)
-      .readTimeout(20, TimeUnit.SECONDS)
+      .dispatcher(
+        Dispatcher().apply {
+          maxRequests = 16
+          maxRequestsPerHost = 10
+        }
+      )
+      .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+      .connectTimeout(6, TimeUnit.SECONDS)
+      .readTimeout(12, TimeUnit.SECONDS)
+      .retryOnConnectionFailure(true)
       .build()
 
   private val feedCacheFile: File
@@ -43,41 +56,70 @@ class StudyRepository(private val context: Context) {
       }
     }
 
-  suspend fun syncLiveFeed(autoCacheOffline: Boolean): Result<List<StudyPost>> =
+  suspend fun syncLiveFeed(
+    autoCacheOffline: Boolean,
+    onPostsReady: (suspend (List<StudyPost>) -> Unit)? = null,
+  ): Result<List<StudyPost>> =
     withContext(Dispatchers.IO) {
       runCatching {
+        val pageSize = 500
+        val firstRaw = fetchUrl(BundledContent.feedPageUrl(startIndex = 1, maxResults = pageSize))
+        val firstParsed = BloggerFeedParser.parseFeedWithMetadata(firstRaw)
         val allLivePosts = mutableListOf<StudyPost>()
         val rawPages = mutableListOf<String>()
 
-        val firstRaw = fetchUrl(BundledContent.feedPageUrl(startIndex = 1, maxResults = 150))
-        val firstParsed = BloggerFeedParser.parseFeedWithMetadata(firstRaw)
         allLivePosts.addAll(firstParsed.posts)
         rawPages.add(firstRaw)
 
-        // Fetch additional pages if the blog has more than 150 posts
-        var nextStart = allLivePosts.size + 1
-        var guard = 0
-        while (firstParsed.totalResults > allLivePosts.size && firstParsed.posts.isNotEmpty() && guard < 4) {
-          guard++
-          val pageRaw = fetchUrl(BundledContent.feedPageUrl(startIndex = nextStart, maxResults = 150))
-          val pageParsed = BloggerFeedParser.parseFeedWithMetadata(pageRaw)
-          if (pageParsed.posts.isEmpty()) break
-          allLivePosts.addAll(pageParsed.posts)
-          rawPages.add(pageRaw)
-          nextStart = allLivePosts.size + 1
+        val saved = loadSavedPostsSnapshot()
+
+        // Fetch any additional pages in parallel using actual returned page size (Blogger often caps at 150)
+        if (firstParsed.totalResults > allLivePosts.size && firstParsed.posts.isNotEmpty()) {
+          // Immediately show first page posts while remaining pages fetch in parallel
+          onPostsReady?.invoke(
+            mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList())
+          )
+          val actualPageStep = firstParsed.posts.size.coerceAtLeast(1)
+          val pageStarts = mutableListOf<Int>()
+          var start = allLivePosts.size + 1
+          while (start <= firstParsed.totalResults && pageStarts.size < 10) {
+            pageStarts.add(start)
+            start += actualPageStep
+          }
+          val extraPages =
+            coroutineScope {
+              pageStarts.map { pageStart ->
+                async(Dispatchers.IO) {
+                  val raw = fetchUrl(BundledContent.feedPageUrl(startIndex = pageStart, maxResults = pageSize))
+                  raw to BloggerFeedParser.parseFeedWithMetadata(raw)
+                }
+              }.awaitAll()
+            }
+          extraPages.forEach { (raw, parsed) ->
+            if (parsed.posts.isNotEmpty()) {
+              rawPages.add(raw)
+              allLivePosts.addAll(parsed.posts)
+            }
+          }
         }
 
         if (allLivePosts.isEmpty()) {
           error("No posts found on gyanpetika.blogspot.com")
         }
 
+        val merged = mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList())
+
+        // Emit merged posts to UI immediately before persisting cache to disk
+        onPostsReady?.invoke(merged)
+
         if (autoCacheOffline) {
-          val pagesJson = JSONArray(rawPages)
-          feedCacheFile.writeText(pagesJson.toString())
+          runCatching {
+            val pagesJson = JSONArray(rawPages)
+            feedCacheFile.writeText(pagesJson.toString())
+          }
         }
 
-        val saved = loadSavedPostsSnapshot()
-        mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList())
+        merged
       }
     }
 
@@ -174,12 +216,15 @@ class StudyRepository(private val context: Context) {
             } else {
               emptyList()
             }
+          val title = obj.optString("title")
+          val classTag = SubjectMatcher.detectClassTag(labels, title)
+          val subjectTag = SubjectMatcher.detectSubjectTag(labels, title)
           add(
             StudyPost(
               id = obj.optString("id"),
-              title = obj.optString("title"),
-              classTag = obj.optString("classTag"),
-              subjectTag = obj.optString("subjectTag"),
+              title = title,
+              classTag = classTag,
+              subjectTag = subjectTag,
               categoryLabel = obj.optString("categoryLabel"),
               subLabel = obj.optString("subLabel"),
               materialCategory = obj.optString("materialCategory"),
@@ -208,18 +253,12 @@ class StudyRepository(private val context: Context) {
     savedSnapshot: List<StudyPost>,
     bundled: List<StudyPost>,
   ): List<StudyPost> {
-    val result = mutableListOf<StudyPost>()
-    val seenIds = mutableSetOf<String>()
-    val seenTitles = mutableSetOf<String>()
-
-    fun normalizeTitle(t: String): String =
-      t.lowercase().replace(Regex("[^a-z0-9]"), "")
+    val result = ArrayList<StudyPost>(liveOrCached.size + savedSnapshot.size)
+    val seenIds = HashSet<String>(liveOrCached.size * 2)
 
     fun addIfNew(post: StudyPost) {
-      val normTitle = normalizeTitle(post.title)
-      if (post.id !in seenIds && normTitle !in seenTitles) {
-        seenIds.add(post.id)
-        seenTitles.add(normTitle)
+      val key = post.id.ifBlank { post.postUrl.ifBlank { post.title } }
+      if (seenIds.add(key)) {
         result.add(post)
       }
     }

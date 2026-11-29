@@ -21,11 +21,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,6 +46,7 @@ import com.example.data.BundledContent
 import com.example.data.ListDensity
 import com.example.data.StudyMaterialCategory
 import com.example.data.StudyPost
+import com.example.data.SubjectMatcher
 import com.example.ui.components.StudyPostRowCard
 import com.example.ui.components.SubScreenHeader
 import com.example.ui.theme.AccentGold
@@ -148,11 +150,14 @@ fun SubjectDetailScreen(
       )
     }
 
-    items(BundledContent.studyMaterialCategories, key = { it.id }) { category ->
+    items(
+      items = BundledContent.studyMaterialCategories,
+      key = { it.id },
+      contentType = { "category_row" },
+    ) { category ->
       val count =
-        allSubjectPosts.count {
-          it.materialCategory.equals(category.title, ignoreCase = true) ||
-            it.labels.any { lbl -> lbl.contains(category.title, ignoreCase = true) }
+        remember(allSubjectPosts, category.title) {
+          allSubjectPosts.count { SubjectMatcher.postMatchesCategory(it, category.title) }
         }
       CategoryRowCard(
         category = category,
@@ -324,7 +329,7 @@ private fun CategoryRowCard(
 private fun iconForCategory(id: String): ImageVector =
   when (id) {
     "chapter-notes" -> Icons.Rounded.Description
-    "ncert-solutions" -> Icons.Rounded.MenuBook
+    "ncert-solutions" -> Icons.AutoMirrored.Rounded.MenuBook
     "important-questions" -> Icons.AutoMirrored.Rounded.HelpOutline
     "pyq" -> Icons.Rounded.TableChart
     "mcq-practice" -> Icons.Rounded.CheckBox
