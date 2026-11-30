@@ -58,7 +58,7 @@ class StudyRepository(private val context: Context) {
 
   suspend fun syncLiveFeed(
     autoCacheOffline: Boolean,
-    onPostsReady: (suspend (List<StudyPost>) -> Unit)? = null,
+    onPostsReady: (suspend (List<StudyPost>, Boolean) -> Unit)? = null,
   ): Result<List<StudyPost>> =
     withContext(Dispatchers.IO) {
       runCatching {
@@ -77,7 +77,8 @@ class StudyRepository(private val context: Context) {
         if (firstParsed.totalResults > allLivePosts.size && firstParsed.posts.isNotEmpty()) {
           // Immediately show first page posts while remaining pages fetch in parallel
           onPostsReady?.invoke(
-            mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList())
+            mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList()),
+            false,
           )
           val actualPageStep = firstParsed.posts.size.coerceAtLeast(1)
           val pageStarts = mutableListOf<Int>()
@@ -110,7 +111,7 @@ class StudyRepository(private val context: Context) {
         val merged = mergePosts(liveOrCached = allLivePosts, savedSnapshot = saved, bundled = emptyList())
 
         // Emit merged posts to UI immediately before persisting cache to disk
-        onPostsReady?.invoke(merged)
+        onPostsReady?.invoke(merged, true)
 
         if (autoCacheOffline) {
           runCatching {

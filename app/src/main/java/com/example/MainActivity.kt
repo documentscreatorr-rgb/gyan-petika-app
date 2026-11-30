@@ -61,6 +61,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -83,6 +84,8 @@ import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.theme.GyanPetikaTheme
 import com.example.ui.theme.PrimaryNavy
 import com.example.util.configureAppCheck
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 private object Routes {
   const val HOME = "home"
@@ -141,18 +144,21 @@ private val bottomTabs =
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
-    configureAppCheck(this, intent)
     enableEdgeToEdge()
     setContent {
       val viewModel: MainViewModel = viewModel()
-      val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+      val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
 
       GyanPetikaTheme(
-        themeMode = uiState.preferences.themeMode,
-        eyeComfortPaperMode = uiState.preferences.eyeComfortPaperMode,
+        themeMode = themeSettings.themeMode,
+        eyeComfortPaperMode = themeSettings.eyeComfortPaperMode,
       ) {
         GyanPetikaApp(viewModel = viewModel)
       }
+    }
+    val launchIntent = intent
+    lifecycleScope.launch(Dispatchers.IO) {
+      configureAppCheck(applicationContext, launchIntent)
     }
   }
 }

@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
@@ -63,12 +63,14 @@ fun SubjectDetailScreen(
   onOpenCategory: (String) -> Unit,
   modifier: Modifier = Modifier,
 ) {
+  val listState = rememberLazyListState()
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 28.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "header", contentType = "sub_header") {
       SubScreenHeader(
         eyebrow = className,
         title = subjectName,
@@ -77,16 +79,12 @@ fun SubjectDetailScreen(
       )
     }
 
-    item {
+    item(key = "all_posts", contentType = "all_posts_banner") {
       Surface(
+        onClick = { onOpenCategory("All Posts") },
         shape = RoundedCornerShape(18.dp),
         color = PrimaryNavy,
-        modifier =
-          Modifier.fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .clickable { onOpenCategory("All Posts") }
-            .testTag("all_posts_card"),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("all_posts_card"),
       ) {
         Row(
           modifier = Modifier.padding(18.dp),
@@ -185,8 +183,10 @@ fun CategoryPostsScreen(
   modifier: Modifier = Modifier,
 ) {
   val extended = LocalGyanExtendedColors.current
+  val listState = rememberLazyListState()
 
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -245,7 +245,7 @@ fun CategoryPostsScreen(
         }
       }
     } else {
-      items(filteredPosts, key = { it.id }) { post ->
+      items(filteredPosts, key = { it.id }, contentType = { "post_row" }) { post ->
         StudyPostRowCard(
           post = post,
           isSaved = post.id in savedPostIds,
@@ -268,15 +268,11 @@ private fun CategoryRowCard(
 ) {
   val extended = LocalGyanExtendedColors.current
   Surface(
+    onClick = onClick,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .clickable(onClick = onClick)
-        .testTag("category_row_${category.id}"),
+    modifier = modifier.fillMaxWidth().testTag("category_row_${category.id}"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),

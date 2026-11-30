@@ -33,6 +33,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -141,7 +145,7 @@ fun ArticleReaderScreen(
 ) {
   val context = LocalContext.current
   val extended = LocalGyanExtendedColors.current
-  val readerScrollState = rememberScrollState()
+  val cleanListState = rememberLazyListState()
   val isSaved = post.id in preferences.savedPostIds
   val baseFontSp = preferences.customFontSizeSp
   var useFullPostView by rememberSaveable(post.id) { mutableStateOf(true) }
@@ -304,41 +308,51 @@ fun ArticleReaderScreen(
             modifier = Modifier.fillMaxSize(),
           )
         } else {
-          Column(
+          val blocksToRender =
+            remember(translatedCleanBlocks, cleanBlocks) {
+              translatedCleanBlocks ?: cleanBlocks.filterNot { it is ArticleBlock.HeroBannerBlock }
+            }
+          LazyColumn(
+            state = cleanListState,
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier =
               Modifier.fillMaxSize()
-                .verticalScroll(readerScrollState)
                 .pointerInput(post.id) {
                   detectTapGestures(onTap = { toggleTopNav() })
-                }
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                },
           ) {
-            ArticleMetadataHeader(
-              post = post,
-              displayTitle = displayTitle,
-              baseFontSp = baseFontSp,
-              useFullPostView = false,
-              onSelectFullPost = {
-                useFullPostView = true
-                restoreOriginalLanguage()
-              },
-              onSelectCleanReader = {},
-            )
-
-            if (post.banner != null) {
-              UnitHeroBanner(block = ArticleBlock.HeroBannerBlock(post.banner))
+            item(key = "clean_header", contentType = "clean_header") {
+              ArticleMetadataHeader(
+                post = post,
+                displayTitle = displayTitle,
+                baseFontSp = baseFontSp,
+                useFullPostView = false,
+                onSelectFullPost = {
+                  useFullPostView = true
+                  restoreOriginalLanguage()
+                },
+                onSelectCleanReader = {},
+              )
             }
 
-            val blocksToRender =
-              translatedCleanBlocks ?: cleanBlocks.filterNot { it is ArticleBlock.HeroBannerBlock }
-            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-              blocksToRender.forEach { block ->
-                RenderCleanBlock(block = block, baseFontSp = baseFontSp, postTitle = displayTitle)
+            if (post.banner != null) {
+              item(key = "clean_banner", contentType = "clean_banner") {
+                UnitHeroBanner(block = ArticleBlock.HeroBannerBlock(post.banner))
               }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            itemsIndexed(
+              items = blocksToRender,
+              key = { idx, _ -> idx },
+              contentType = { _, block -> block::class },
+            ) { _, block ->
+              RenderCleanBlock(block = block, baseFontSp = baseFontSp, postTitle = displayTitle)
+            }
+
+            item(key = "clean_bottom_spacer", contentType = "spacer") {
+              Spacer(modifier = Modifier.height(14.dp))
+            }
           }
         }
       }
@@ -589,8 +603,8 @@ private fun FullPostHtmlWebView(
   ) {
     AndroidView(
       modifier =
-        Modifier.fillMaxSize()
-          .clip(RoundedCornerShape(if (isTopNavVisible) 16.dp else 0.dp)),
+        if (isTopNavVisible) Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+        else Modifier.fillMaxSize(),
       factory = { ctx ->
         WebView(ctx).apply {
           layoutParams =
@@ -601,6 +615,8 @@ private fun FullPostHtmlWebView(
           setBackgroundColor(AndroidColor.TRANSPARENT)
           isVerticalScrollBarEnabled = true
           isHorizontalScrollBarEnabled = false
+          isScrollbarFadingEnabled = true
+          scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
           isNestedScrollingEnabled = true
           overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
 
@@ -913,9 +929,6 @@ internal fun buildRichPostHtml(
           opacity: 0.9;
           margin-top: 8px;
         }
-        html.gp-eye-comfort #gp-post-root {
-          filter: sepia(0.06) brightness(0.985) contrast(0.98);
-        }
         img, video, iframe {
           max-width: 100% !important;
           height: auto !important;
@@ -1010,6 +1023,8 @@ internal fun buildRichPostHtml(
           left: auto !important;
           right: auto !important;
           z-index: 9999 !important;
+          will-change: transform;
+          transform: translateZ(0);
           box-shadow: 0 3px 12px rgba(15, 23, 42, 0.10) !important;
         }
         [data-gp-sticky-nav="1"][data-gp-sticky-auto-bg="1"] {
@@ -1136,6 +1151,25 @@ internal fun buildRichPostHtml(
             var allElements = root.querySelectorAll('div, nav, header, section, aside, span, p');
             for (var i = 0; i < allElements.length; i++) {
               var el = allElements[i];
+              var clsStr = (el.className && typeof el.className === 'string') ? el.className : '';
+              var clsId = clsStr + ' ' + (el.id || '');
+              var inlineStyle = el.getAttribute('style') || '';
+              var hasInlineStickyOrFixed = /position\s*:\s*(?:-webkit-)?(?:sticky|fixed)/i.test(inlineStyle);
+              var isNamedBar = STICKY_CLASS_REGEX.test(clsId);
+              var isTimerByAttr = TIMER_NODE_REGEX.test(clsId);
+              var isTimerByText = false;
+              if (!hasInlineStickyOrFixed && !isNamedBar && !isTimerByAttr) {
+                if (el.children.length <= 2) {
+                  var quickText = (el.textContent || '').trim();
+                  if (quickText.length > 0 && quickText.length <= 40 && TIMER_TEXT_REGEX.test(quickText)) {
+                    isTimerByText = true;
+                  }
+                }
+              }
+              if (!hasInlineStickyOrFixed && !isNamedBar && !isTimerByAttr && !isTimerByText && el.parentElement !== root) {
+                continue;
+              }
+
               var cs = window.getComputedStyle(el);
               if (!cs || cs.display === 'none' || cs.visibility === 'hidden') continue;
 
@@ -1155,9 +1189,7 @@ internal fun buildRichPostHtml(
               }
 
               // 2. Named timer / quiz navigation bars
-              var clsStr = (el.className && typeof el.className === 'string') ? el.className : '';
-              var clsId = clsStr + ' ' + (el.id || '');
-              if (STICKY_CLASS_REGEX.test(clsId)) {
+              if (isNamedBar) {
                 var rNamed = el.getBoundingClientRect();
                 if (rNamed.width >= rootWidth * 0.45 && rNamed.height >= 26 && rNamed.height <= 210 &&
                     !el.querySelector(QUESTION_CONTAINER_SELECTOR)) {
@@ -1167,10 +1199,6 @@ internal fun buildRichPostHtml(
               }
 
               // 3. Live timer elements -> promote to their navigation bar container
-              var isTimerByAttr = TIMER_NODE_REGEX.test(clsId);
-              var ownText = (el.textContent || '').trim();
-              var isTimerByText = ownText.length > 0 && ownText.length <= 40 &&
-                el.children.length <= 2 && TIMER_TEXT_REGEX.test(ownText);
               if (isTimerByAttr || isTimerByText) {
                 addCandidate(el);
               }
@@ -1201,8 +1229,6 @@ internal fun buildRichPostHtml(
                 ensureAncestorsDoNotClip(el);
                 stickyBars.push(el);
               });
-            } else {
-              stickyBars.forEach(ensureAncestorsDoNotClip);
             }
           }
 
@@ -1211,7 +1237,7 @@ internal fun buildRichPostHtml(
             stickyRefreshTimer = setTimeout(function() {
               stickyRefreshTimer = null;
               discoverStickyBars();
-            }, 120);
+            }, 180);
           }
 
           // --- Live DOM Text-Node Translation Helpers (preserves interactive MCQs, timers & styling) ---
@@ -1372,19 +1398,16 @@ internal fun buildRichPostHtml(
             new MutationObserver(function(mutations) {
               for (var m = 0; m < mutations.length; m++) {
                 var mut = mutations[m];
-                if (mut.type === 'attributes' &&
-                    (mut.attributeName === 'data-gp-sticky-nav' ||
-                     mut.attributeName === 'data-gp-sticky-auto-bg')) {
-                  continue;
-                }
-                var targetEl = mut.target && mut.target.nodeType === 1 ? mut.target : (mut.target ? mut.target.parentElement : null);
-                var insideTrackedSticky = !!(targetEl && targetEl.closest && targetEl.closest('[data-gp-sticky-nav="1"]'));
-                if (!insideTrackedSticky) {
-                  scheduleStickyRefresh();
-                  break;
+                if (mut.addedNodes && mut.addedNodes.length > 0) {
+                  var targetEl = mut.target && mut.target.nodeType === 1 ? mut.target : (mut.target ? mut.target.parentElement : null);
+                  var insideTrackedSticky = !!(targetEl && targetEl.closest && targetEl.closest('[data-gp-sticky-nav="1"]'));
+                  if (!insideTrackedSticky) {
+                    scheduleStickyRefresh();
+                    break;
+                  }
                 }
               }
-            }).observe(postRoot, { childList: true, subtree: true, attributes: true });
+            }).observe(postRoot, { childList: true, subtree: true });
           }
 
           window.addEventListener('load', discoverStickyBars);

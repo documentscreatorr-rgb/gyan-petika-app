@@ -1,5 +1,6 @@
 package com.example.data
 
+import androidx.compose.runtime.Immutable
 import com.example.ui.theme.AppThemeMode
 
 enum class ListDensity(val label: String) {
@@ -23,6 +24,7 @@ enum class SubjectAccent {
   TEAL,
 }
 
+@Immutable
 data class ArticleBanner(
   val eyebrow: String,
   val headline: String,
@@ -30,6 +32,7 @@ data class ArticleBanner(
   val summary: String,
 )
 
+@Immutable
 data class StudyPost(
   val id: String,
   val title: String,
@@ -53,6 +56,7 @@ data class StudyPost(
   val publishedEpochMs: Long = 0L,
 )
 
+@Immutable
 data class ClassHubInfo(
   val id: String,
   val className: String,
@@ -60,17 +64,20 @@ data class ClassHubInfo(
   val subtitle: String,
 )
 
+@Immutable
 data class SubjectItem(
   val id: String,
   val name: String,
   val accent: SubjectAccent,
 )
 
+@Immutable
 data class StudyMaterialCategory(
   val id: String,
   val title: String,
 )
 
+@Immutable
 data class UserPreferences(
   val themeMode: AppThemeMode = AppThemeMode.LIGHT,
   val listDensity: ListDensity = ListDensity.COMFORTABLE,
@@ -82,6 +89,7 @@ data class UserPreferences(
   val lastSyncEpochMs: Long = 0L,
 )
 
+@Immutable
 data class FeedSyncStatus(
   val isSyncing: Boolean = false,
   val isLiveConnected: Boolean = false,

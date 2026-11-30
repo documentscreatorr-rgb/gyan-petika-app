@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -58,10 +59,12 @@ fun SearchScreen(
 ) {
   val extended = LocalGyanExtendedColors.current
   val results = uiState.searchResults
+  val listState = rememberLazyListState()
   val suggestedTopics =
     listOf("Entrepreneurship", "Database", "Spreadsheet", "Digital Documentation", "Safety")
 
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -241,8 +244,10 @@ fun SavedScreen(
 ) {
   val extended = LocalGyanExtendedColors.current
   val saved = uiState.savedPosts
+  val listState = rememberLazyListState()
 
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.NotificationsNone
@@ -45,6 +46,7 @@ fun NoticesScreen(
 ) {
   val extended = LocalGyanExtendedColors.current
   val noticePosts = uiState.noticePosts
+  val listState = rememberLazyListState()
 
   LaunchedEffect(Unit) {
     if (!uiState.syncStatus.isSyncing) {
@@ -53,6 +55,7 @@ fun NoticesScreen(
   }
 
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -98,7 +101,7 @@ fun NoticesScreen(
         }
       }
     } else {
-      items(noticePosts, key = { it.id }) { post ->
+      items(noticePosts, key = { it.id }, contentType = { "post_row" }) { post ->
         StudyPostRowCard(
           post = post,
           isSaved = post.id in uiState.preferences.savedPostIds,

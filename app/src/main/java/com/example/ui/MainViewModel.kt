@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.app.Application
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AiRepository
@@ -27,7 +28,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -35,6 +38,13 @@ import kotlinx.coroutines.withTimeout
 
 private const val TAG = "MainViewModel"
 
+@Immutable
+data class ThemeSettings(
+  val themeMode: AppThemeMode = AppThemeMode.LIGHT,
+  val eyeComfortPaperMode: Boolean = false,
+)
+
+@Immutable
 sealed interface TranslateUiState {
   data object Idle : TranslateUiState
 
@@ -48,6 +58,7 @@ sealed interface TranslateUiState {
   ) : TranslateUiState
 }
 
+@Immutable
 data class MainUiState(
   val posts: List<StudyPost> = BundledContent.fallbackPosts,
   val selectedClassFilter: String = "All",
@@ -197,9 +208,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   val preferences: StateFlow<UserPreferences> =
     prefsRepository.preferencesFlow.stateIn(
       scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000),
+      started = SharingStarted.Eagerly,
       initialValue = UserPreferences(),
     )
+
+  val themeSettings: StateFlow<ThemeSettings> =
+    preferences
+      .map { ThemeSettings(it.themeMode, it.eyeComfortPaperMode) }
+      .distinctUntilChanged()
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = ThemeSettings(),
+      )
 
   val uiState: StateFlow<MainUiState> =
     combine(
@@ -310,16 +331,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val result =
           studyRepository.syncLiveFeed(
             autoCacheOffline = autoCache,
-            onPostsReady = { livePosts ->
-              liveSyncApplied.set(true)
-              _posts.value = livePosts
-              _syncStatus.update {
-                it.copy(
-                  isSyncing = false,
-                  isLiveConnected = true,
-                  cachedPostsCount = livePosts.size,
-                  lastError = null,
-                )
+            onPostsReady = { livePosts, isFinal ->
+              // Avoid shrinking an already-loaded cache list with partial page 1 before remaining pages finish
+              if (isFinal || livePosts.size >= _posts.value.size) {
+                liveSyncApplied.set(true)
+                _posts.value = livePosts
+                _syncStatus.update {
+                  it.copy(
+                    isSyncing = false,
+                    isLiveConnected = true,
+                    cachedPostsCount = livePosts.size,
+                    lastError = null,
+                  )
+                }
               }
             },
           )

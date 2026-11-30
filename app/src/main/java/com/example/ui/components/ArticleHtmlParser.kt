@@ -1,30 +1,62 @@
 package com.example.ui.components
 
+import androidx.compose.runtime.Immutable
 import androidx.core.text.HtmlCompat
 import com.example.data.ArticleBanner
 import com.example.data.StudyPost
 
+@Immutable
 sealed interface ArticleBlock {
+  @Immutable
   data class HeroBannerBlock(val banner: ArticleBanner) : ArticleBlock
 
+  @Immutable
   data class SectionHeaderBlock(val number: String, val heading: String) : ArticleBlock
 
+  @Immutable
   data class HeadingBlock(val level: Int, val text: String) : ArticleBlock
 
+  @Immutable
   data class ParagraphBlock(val text: String) : ArticleBlock
 
+  @Immutable
   data class BulletListBlock(val items: List<String>) : ArticleBlock
 
+  @Immutable
   data class McqQuestionBlock(val text: String) : ArticleBlock
 
+  @Immutable
   data class McqAnswerBlock(val text: String) : ArticleBlock
 
+  @Immutable
   data class ImageBlock(val url: String, val alt: String) : ArticleBlock
 
+  @Immutable
   data class TableBlock(val rows: List<List<String>>) : ArticleBlock
 }
 
 object ArticleHtmlParser {
+
+  private val STYLE_REGEX = Regex("(?is)<style[^>]*>.*?</style>")
+  private val SCRIPT_REGEX = Regex("(?is)<script[^>]*>.*?</script>")
+  private val SECTION_REGEX =
+    Regex("(?is)<div[^>]*class=[\"'][^\"']*gp-section[^\"']*[\"'][^>]*data-num=[\"']([^\"']+)[\"'][^>]*>(.*?)</div>")
+  private val HEADER_TAG_REGEX = Regex("(?is)<h[1-4][^>]*>(.*?)</h[1-4]>")
+  private val TOKEN_REGEX =
+    Regex(
+      "(?is)(<h([1-4])[^>]*>.*?</h\\2>|<ul[^>]*>.*?</ul>|<ol[^>]*>.*?</ol>|<table[^>]*>.*?</table>|<img[^>]*src=[\"']([^\"']+)[\"'][^>]*>|<p[^>]*>.*?</p>|<blockquote[^>]*>.*?</blockquote>)"
+    )
+  private val NUM_PREFIX_REGEX = Regex("^(\\d{1,2})[.:)\\s-]+(.+)$")
+  private val LI_REGEX = Regex("(?is)<li[^>]*>(.*?)</li>")
+  private val ALT_REGEX = Regex("(?i)alt=[\"']([^\"']*)[\"']")
+  private val IMG_SRC_REGEX = Regex("(?is)<img[^>]*src=[\"']([^\"']+)[\"'][^>]*>")
+  private val TR_REGEX = Regex("(?is)<tr[^>]*>(.*?)</tr>")
+  private val CELL_REGEX = Regex("(?is)<t[dh][^>]*>(.*?)</t[dh]>")
+  private val ANS_PREFIX_REGEX = Regex("^(Answer|Ans|Correct Answer)\\s*[:\\-]", RegexOption.IGNORE_CASE)
+  private val Q_PREFIX_REGEX = Regex("^Q\\s*\\d*\\s*[.):]", RegexOption.IGNORE_CASE)
+  private val BR_REGEX = Regex("(?i)<br\\s*/?>")
+  private val BLOCK_END_REGEX = Regex("(?i)</(div|p|li|tr)>")
+  private val WHITESPACE_REGEX = Regex("\\s+")
 
   fun parse(post: StudyPost): List<ArticleBlock> {
     val blocks = mutableListOf<ArticleBlock>()
@@ -34,8 +66,8 @@ object ArticleHtmlParser {
 
     val html =
       post.htmlContent
-        .replace(Regex("(?is)<style[^>]*>.*?</style>"), "")
-        .replace(Regex("(?is)<script[^>]*>.*?</script>"), "")
+        .replace(STYLE_REGEX, "")
+        .replace(SCRIPT_REGEX, "")
         .trim()
 
     if (html.isBlank()) {
@@ -44,15 +76,13 @@ object ArticleHtmlParser {
     }
 
     // Extract section blocks if structured with gp-section, otherwise parse sequentially
-    val sectionRegex =
-      Regex("(?is)<div[^>]*class=[\"'][^\"']*gp-section[^\"']*[\"'][^>]*data-num=[\"']([^\"']+)[\"'][^>]*>(.*?)</div>")
-    val sectionMatches = sectionRegex.findAll(html).toList()
+    val sectionMatches = SECTION_REGEX.findAll(html).toList()
 
     if (sectionMatches.isNotEmpty()) {
       for (match in sectionMatches) {
         val secNum = match.groupValues[1].trim()
         val inner = match.groupValues[2]
-        val h2Match = Regex("(?is)<h[1-4][^>]*>(.*?)</h[1-4]>").find(inner)
+        val h2Match = HEADER_TAG_REGEX.find(inner)
         if (h2Match != null) {
           val headingText = cleanHtmlText(h2Match.groupValues[1])
           if (headingText.isNotBlank()) {
@@ -81,14 +111,8 @@ object ArticleHtmlParser {
     autoNumberSections: Boolean,
   ) {
     var sectionCounter = 1
-    // Tokenize top-level meaningful blocks: h1-h4, ul/ol, table, img, p/div/blockquote/li
-    val tokenRegex =
-      Regex(
-        "(?is)(<h([1-4])[^>]*>.*?</h\\2>|<ul[^>]*>.*?</ul>|<ol[^>]*>.*?</ol>|<table[^>]*>.*?</table>|<img[^>]*src=[\"']([^\"']+)[\"'][^>]*>|<p[^>]*>.*?</p>|<blockquote[^>]*>.*?</blockquote>)"
-      )
-
     var lastIndex = 0
-    val matches = tokenRegex.findAll(fragment).toList()
+    val matches = TOKEN_REGEX.findAll(fragment).toList()
 
     if (matches.isEmpty()) {
       val lines = cleanHtmlLines(fragment)
@@ -110,7 +134,7 @@ object ArticleHtmlParser {
           val text = cleanHtmlText(raw)
           if (text.isNotBlank()) {
             if (autoNumberSections && level <= 2 && sectionCounter <= 20) {
-              val numMatch = Regex("^(\\d{1,2})[.:)\\s-]+(.+)$").find(text)
+              val numMatch = NUM_PREFIX_REGEX.find(text)
               if (numMatch != null) {
                 val n = numMatch.groupValues[1].padStart(2, '0')
                 blocks.add(ArticleBlock.SectionHeaderBlock(n, numMatch.groupValues[2].trim()))
@@ -130,9 +154,8 @@ object ArticleHtmlParser {
         }
 
         raw.startsWith("<ul", ignoreCase = true) || raw.startsWith("<ol", ignoreCase = true) -> {
-          val liRegex = Regex("(?is)<li[^>]*>(.*?)</li>")
           val items =
-            liRegex.findAll(raw).map { cleanHtmlText(it.groupValues[1]) }.filter { it.isNotBlank() }.toList()
+            LI_REGEX.findAll(raw).map { cleanHtmlText(it.groupValues[1]) }.filter { it.isNotBlank() }.toList()
           if (items.isNotEmpty()) {
             blocks.add(ArticleBlock.BulletListBlock(items))
           }
@@ -149,14 +172,14 @@ object ArticleHtmlParser {
           val src = m.groupValues[3].trim()
           if (src.startsWith("http://") || src.startsWith("https://")) {
             val alt =
-              Regex("(?i)alt=[\"']([^\"']*)[\"']").find(raw)?.groupValues?.getOrNull(1).orEmpty()
+              ALT_REGEX.find(raw)?.groupValues?.getOrNull(1).orEmpty()
             blocks.add(ArticleBlock.ImageBlock(src, cleanHtmlText(alt)))
           }
         }
 
         else -> {
           // Check if paragraph contains an inline image
-          val imgInside = Regex("(?is)<img[^>]*src=[\"']([^\"']+)[\"'][^>]*>").find(raw)
+          val imgInside = IMG_SRC_REGEX.find(raw)
           if (imgInside != null) {
             val src = imgInside.groupValues[1].trim()
             if (src.startsWith("http://") || src.startsWith("https://")) {
@@ -192,10 +215,8 @@ object ArticleHtmlParser {
 
   private fun parseTable(rawTable: String): List<List<String>> {
     val rows = mutableListOf<List<String>>()
-    val trRegex = Regex("(?is)<tr[^>]*>(.*?)</tr>")
-    val cellRegex = Regex("(?is)<t[dh][^>]*>(.*?)</t[dh]>")
-    for (tr in trRegex.findAll(rawTable)) {
-      val cells = cellRegex.findAll(tr.groupValues[1]).map { cleanHtmlText(it.groupValues[1]) }.toList()
+    for (tr in TR_REGEX.findAll(rawTable)) {
+      val cells = CELL_REGEX.findAll(tr.groupValues[1]).map { cleanHtmlText(it.groupValues[1]) }.toList()
       if (cells.any { it.isNotBlank() }) {
         rows.add(cells)
       }
@@ -207,9 +228,9 @@ object ArticleHtmlParser {
     val trimmed = line.trim()
     if (trimmed.isBlank()) return
     when {
-      Regex("^(Answer|Ans|Correct Answer)\\s*[:\\-]", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+      ANS_PREFIX_REGEX.containsMatchIn(trimmed) ->
         blocks.add(ArticleBlock.McqAnswerBlock(trimmed))
-      Regex("^Q\\s*\\d*\\s*[.):]", RegexOption.IGNORE_CASE).containsMatchIn(trimmed) ->
+      Q_PREFIX_REGEX.containsMatchIn(trimmed) ->
         blocks.add(ArticleBlock.McqQuestionBlock(trimmed))
       else -> blocks.add(ArticleBlock.ParagraphBlock(trimmed))
     }
@@ -218,18 +239,18 @@ object ArticleHtmlParser {
   private fun cleanHtmlLines(raw: String): List<String> {
     val withBreaks =
       raw
-        .replace(Regex("(?i)<br\\s*/?>"), "\n")
-        .replace(Regex("(?i)</(div|p|li|tr)>"), "\n")
+        .replace(BR_REGEX, "\n")
+        .replace(BLOCK_END_REGEX, "\n")
     val decoded = HtmlCompat.fromHtml(withBreaks, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
     return decoded
       .split("\n")
-      .map { it.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim() }
+      .map { WHITESPACE_REGEX.replace(it.replace('\u00A0', ' '), " ").trim() }
       .filter { it.isNotBlank() }
   }
 
   fun cleanHtmlText(raw: String): String {
     if (raw.isBlank()) return ""
     val decoded = HtmlCompat.fromHtml(raw, HtmlCompat.FROM_HTML_MODE_LEGACY).toString()
-    return decoded.replace('\u00A0', ' ').replace(Regex("\\s+"), " ").trim()
+    return WHITESPACE_REGEX.replace(decoded.replace('\u00A0', ' '), " ").trim()
   }
 }

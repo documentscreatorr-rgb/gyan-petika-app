@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +18,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -37,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,16 +66,18 @@ fun ClassHubScreen(
   onSelectSubject: (SubjectItem) -> Unit,
   modifier: Modifier = Modifier,
 ) {
-  val subjects = BundledContent.subjectsForClass(className)
+  val subjects = remember(className) { BundledContent.subjectsForClass(className) }
+  val gridState = rememberLazyGridState()
 
   LazyVerticalGrid(
+    state = gridState,
     columns = GridCells.Fixed(2),
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
     horizontalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item(span = { GridItemSpan(2) }) {
+    item(span = { GridItemSpan(2) }, key = "header", contentType = "sub_header") {
       SubScreenHeader(
         eyebrow = "CBSE Curriculum",
         title = className,
@@ -84,7 +87,7 @@ fun ClassHubScreen(
       )
     }
 
-    items(subjects, key = { it.id }) { subject ->
+    items(subjects, key = { it.id }, contentType = { "subject_card" }) { subject ->
       SubjectGridCard(
         subject = subject,
         onClick = { onSelectSubject(subject) },
@@ -103,14 +106,11 @@ private fun SubjectGridCard(
   val icon = iconForSubject(subject.id)
 
   Surface(
+    onClick = onClick,
     shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier =
-      Modifier.fillMaxWidth()
-        .clip(RoundedCornerShape(18.dp))
-        .clickable(onClick = onClick)
-        .testTag("subject_card_${subject.id}"),
+    modifier = Modifier.fillMaxWidth().testTag("subject_card_${subject.id}"),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Box(

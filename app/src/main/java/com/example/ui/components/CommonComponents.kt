@@ -2,7 +2,6 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -249,17 +248,15 @@ fun StudyPostRowCard(
   val extended = LocalGyanExtendedColors.current
   val verticalPadding = if (density == ListDensity.COMPACT) 10.dp else 14.dp
   val iconBoxSize = if (density == ListDensity.COMPACT) 38.dp else 46.dp
+  val tagLabel = remember(post.subLabel, post.categoryLabel) { post.subLabel.ifBlank { post.categoryLabel } }
+  val dateLabel = remember(post.publishedDate) { "• ${post.publishedDate}" }
 
   Surface(
+    onClick = onPostClick,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .clickable(onClick = onPostClick)
-        .testTag("post_card_${post.id}"),
+    modifier = modifier.fillMaxWidth().testTag("post_card_${post.id}"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = verticalPadding),
@@ -271,7 +268,8 @@ fun StudyPostRowCard(
           remember(post.thumbnailUrl) {
             ImageRequest.Builder(context)
               .data(post.thumbnailUrl)
-              .crossfade(120)
+              .size(160)
+              .crossfade(false)
               .build()
           }
         AsyncImage(
@@ -341,7 +339,7 @@ fun StudyPostRowCard(
             color = extended.cardSubtle,
           ) {
             Text(
-              text = post.subLabel.ifBlank { post.categoryLabel },
+              text = tagLabel,
               style = MaterialTheme.typography.labelSmall,
               color = if (extended.isDark) Color(0xFF93C5FD) else PrimaryNavyDark,
               maxLines = 1,
@@ -350,7 +348,7 @@ fun StudyPostRowCard(
             )
           }
           Text(
-            text = "• ${post.publishedDate}",
+            text = dateLabel,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,

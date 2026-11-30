@@ -299,7 +299,15 @@ object SubjectMatcher {
 
   fun detectSubjectTag(labels: List<String>, title: String): String {
     val normalizedLabels = labels.map(::normalize).filter { it.isNotBlank() }
+    val normalizedTitle = normalize(title)
+    return detectSubjectTagNormalized(labels, normalizedLabels, normalizedTitle)
+  }
 
+  internal fun detectSubjectTagNormalized(
+    rawLabels: List<String>,
+    normalizedLabels: List<String>,
+    normalizedTitle: String,
+  ): String {
     // 1. Exact single-subject Blogger label always wins (e.g., "Computer Science", "Science")
     for (rule in subjectRules) {
       if (normalizedLabels.any { it in rule.exactAliases }) {
@@ -315,18 +323,25 @@ object SubjectMatcher {
     }
 
     // 3. Fallback to post title only when labels don't specify a known subject
-    val normalizedTitle = normalize(title)
     for (rule in subjectRules) {
       if (matchesRuleText(normalizedTitle, rule, isTitle = true)) {
         return rule.canonicalName
       }
     }
 
-    return labels.firstOrNull() ?: "General"
+    return rawLabels.firstOrNull() ?: "General"
   }
 
   fun detectClassTag(labels: List<String>, title: String): String {
     val normalizedLabels = labels.map(::normalize).filter { it.isNotBlank() }
+    val normalizedTitle = normalize(title)
+    return detectClassTagNormalized(normalizedLabels, normalizedTitle)
+  }
+
+  internal fun detectClassTagNormalized(
+    normalizedLabels: List<String>,
+    normalizedTitle: String,
+  ): String {
     for (label in normalizedLabels) {
       when {
         classPatterns.getValue("class 10").containsMatchIn(label) -> return "Class 10"
@@ -336,7 +351,6 @@ object SubjectMatcher {
       }
     }
 
-    val normalizedTitle = normalize(title)
     when {
       classPatterns.getValue("class 10").containsMatchIn(normalizedTitle) ||
         class10ItFallbackRegex.containsMatchIn(normalizedTitle) ||
@@ -429,7 +443,6 @@ object BloggerFeedParser {
 
   private val TAG_REGEX = Regex("(?s)<[^>]+>")
   private val ENTITY_REGEX = Regex("&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);")
-  private val FIRST_IMG_REGEX = Regex("(?is)<img[^>]+src=[\"']([^\"']+)[\"']")
   private val UNIT_REGEX =
     Regex("(Part\\s*[AB]\\s*[-—:]*\\s*Unit\\s*\\d+|Unit\\s*\\d+|Session\\s*[:\\s]*\\d+)", RegexOption.IGNORE_CASE)
   private val ISO_DATE_REGEX =
@@ -537,16 +550,7 @@ object BloggerFeedParser {
         ?.optString("url")
         ?.takeIf { it.startsWith("http") }
         ?.replace("/s72-c/", "/s400/")
-    val firstImgThumb =
-      if (mediaThumb == null) {
-        FIRST_IMG_REGEX
-          .find(htmlContent)
-          ?.groupValues
-          ?.getOrNull(1)
-          ?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
-      } else {
-        null
-      }
+    val firstImgThumb = if (mediaThumb == null) extractFirstImageUrl(htmlContent) else null
     val thumbnailUrl = mediaThumb ?: firstImgThumb
 
     val labels = mutableListOf<String>()
@@ -558,8 +562,10 @@ object BloggerFeedParser {
       }
     }
 
-    val classTag = SubjectMatcher.detectClassTag(labels, title)
-    val subjectTag = SubjectMatcher.detectSubjectTag(labels, title)
+    val normalizedLabels = labels.map(SubjectMatcher::normalize).filter { it.isNotBlank() }
+    val normalizedTitle = SubjectMatcher.normalize(title)
+    val classTag = SubjectMatcher.detectClassTagNormalized(normalizedLabels, normalizedTitle)
+    val subjectTag = SubjectMatcher.detectSubjectTagNormalized(labels, normalizedLabels, normalizedTitle)
     val materialCategory = detectMaterialCategory(labels, title)
     val subLabel = detectSubLabel(labels, title, materialCategory)
     val categoryLabel = buildCategoryLabel(classTag, subjectTag)
@@ -610,6 +616,39 @@ object BloggerFeedParser {
     val noTags = if ('<' in input) TAG_REGEX.replace(input, " ") else input
     val decoded = if ('&' in noTags) decodeHtmlEntities(noTags) else noTags
     return WHITESPACE_REGEX.replace(decoded.replace('\u00A0', ' '), " ").trim()
+  }
+
+  private fun extractFirstImageUrl(html: String): String? {
+    var searchFrom = 0
+    while (searchFrom < html.length) {
+      val imgIdx = html.indexOf("<img", startIndex = searchFrom, ignoreCase = true)
+      if (imgIdx < 0) return null
+      val afterName = imgIdx + 4
+      if (afterName < html.length && !html[afterName].isWhitespace() && html[afterName] != '>') {
+        searchFrom = afterName
+        continue
+      }
+      val tagEnd = html.indexOf('>', startIndex = afterName)
+      if (tagEnd < 0) return null
+      val srcIdx = html.indexOf("src=", startIndex = afterName, ignoreCase = true)
+      if (srcIdx in afterName until tagEnd) {
+        val quoteIdx = srcIdx + 4
+        if (quoteIdx < tagEnd) {
+          val quote = html[quoteIdx]
+          if (quote == '"' || quote == '\'') {
+            val endQuote = html.indexOf(quote, startIndex = quoteIdx + 1)
+            if (endQuote in (quoteIdx + 1)..tagEnd) {
+              val url = html.substring(quoteIdx + 1, endQuote).trim()
+              if (url.startsWith("http://") || url.startsWith("https://")) {
+                return url
+              }
+            }
+          }
+        }
+      }
+      searchFrom = tagEnd + 1
+    }
+    return null
   }
 
   private fun extractSnippetAndWordCount(

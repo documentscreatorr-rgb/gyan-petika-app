@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -88,21 +89,24 @@ fun HomeScreen(
   }
 
   val lastDayNotices = remember(uiState.posts, currentTimeMs) { uiState.lastDayNotices(currentTimeMs) }
+  val listState = rememberLazyListState()
+  val pillRowState = rememberLazyListState()
 
   BackHandler(enabled = !isHomeOverview) {
     onSelectClassPill("All")
   }
 
   LazyColumn(
+    state = listState,
     modifier = modifier.fillMaxSize(),
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(16.dp),
   ) {
-    item {
+    item(key = "header", contentType = "brand_header") {
       GyanBrandHeader(onSettingsClick = onSettingsClick)
     }
 
-    item {
+    item(key = "search_trigger", contentType = "search_trigger") {
       SearchTriggerCard(
         placeholder = stringResource(R.string.search_placeholder),
         onClick = onSearchClick,
@@ -110,8 +114,9 @@ fun HomeScreen(
       )
     }
 
-    item {
+    item(key = "filter_pills", contentType = "filter_pills_row") {
       LazyRow(
+        state = pillRowState,
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -532,14 +537,11 @@ private fun ClassGridCard(
 ) {
   val extended = LocalGyanExtendedColors.current
   Surface(
+    onClick = onClick,
     shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier =
-      modifier
-        .clip(RoundedCornerShape(18.dp))
-        .clickable(onClick = onClick)
-        .testTag("explore_${info.id}"),
+    modifier = modifier.testTag("explore_${info.id}"),
   ) {
     Column(modifier = Modifier.padding(14.dp)) {
       Surface(
