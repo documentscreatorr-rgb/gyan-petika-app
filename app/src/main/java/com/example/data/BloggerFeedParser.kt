@@ -10,6 +10,7 @@ import org.json.JSONObject
 data class ParsedBloggerFeed(
   val posts: List<StudyPost>,
   val totalResults: Int,
+  val nextPageStartIndex: Int? = null,
 )
 
 object SubjectMatcher {
@@ -375,11 +376,11 @@ object SubjectMatcher {
     val key = normalize(className)
     val pattern = classPatterns[key]
     if (pattern != null) {
-      if (post.labels.any { pattern.containsMatchIn(normalize(it)) }) return true
-      if (pattern.containsMatchIn(normalize(post.title))) return true
+      if (post.normalizedLabels.any { pattern.containsMatchIn(it) }) return true
+      if (pattern.containsMatchIn(post.normalizedTitle)) return true
       return false
     }
-    return post.labels.any { normalize(it).contains(key) }
+    return post.normalizedLabels.any { it.contains(key) }
   }
 
   fun postMatchesSubject(post: StudyPost, subjectName: String): Boolean {
@@ -387,7 +388,7 @@ object SubjectMatcher {
     val targetKey = normalize(subjectName)
     val rule = rulesByName[targetKey]
     if (rule != null) {
-      val normalizedLabels = post.labels.map(::normalize).filter { it.isNotBlank() }
+      val normalizedLabels = post.normalizedLabels
       // Never let generic "computer" label steal a post explicitly labelled Information Technology unless also explicitly Computer Science
       if (
         rule.canonicalName.equals("Computer Science", ignoreCase = true) &&
@@ -411,7 +412,7 @@ object SubjectMatcher {
         post.subjectTag.isNotBlank() &&
           !post.subjectTag.equals("General", ignoreCase = true) &&
           rulesByName.containsKey(normalize(post.subjectTag))
-      if (!knownOtherSubject && matchesRuleText(normalize(post.title), rule, isTitle = true)) {
+      if (!knownOtherSubject && matchesRuleText(post.normalizedTitle, rule, isTitle = true)) {
         return true
       }
       return false
@@ -423,8 +424,7 @@ object SubjectMatcher {
     if (categoryTitle.isBlank() || categoryTitle.equals("All Posts", ignoreCase = true)) return true
     if (post.materialCategory.equals(categoryTitle, ignoreCase = true)) return true
     val target = normalize(categoryTitle)
-    return post.labels.any { label ->
-      val norm = normalize(label)
+    return post.normalizedLabels.any { norm ->
       norm.contains(target) ||
         when (target) {
           "mcqs practice" -> norm.contains("mcq") || norm.contains("quiz")
@@ -481,12 +481,26 @@ object BloggerFeedParser {
       "plusmn" to "±",
     )
 
+  private val START_INDEX_QUERY_REGEX = Regex("[?&]start-index=(\\d+)", RegexOption.IGNORE_CASE)
+
   fun parseFeedWithMetadata(rawJson: String): ParsedBloggerFeed {
     val root = JSONObject(rawJson)
-    val feed = root.optJSONObject("feed") ?: return ParsedBloggerFeed(emptyList(), 0)
+    val feed = root.optJSONObject("feed") ?: return ParsedBloggerFeed(emptyList(), 0, null)
     val totalResults =
       feed.optJSONObject("openSearch\$totalResults")?.optString("\$t")?.toIntOrNull() ?: 0
-    val entries = feed.optJSONArray("entry") ?: return ParsedBloggerFeed(emptyList(), totalResults)
+    var nextStartIndex: Int? = null
+    val feedLinks = feed.optJSONArray("link")
+    if (feedLinks != null) {
+      for (i in 0 until feedLinks.length()) {
+        val linkObj = feedLinks.optJSONObject(i) ?: continue
+        if (linkObj.optString("rel") == "next") {
+          val href = linkObj.optString("href")
+          nextStartIndex = START_INDEX_QUERY_REGEX.find(href)?.groupValues?.getOrNull(1)?.toIntOrNull()
+          break
+        }
+      }
+    }
+    val entries = feed.optJSONArray("entry") ?: return ParsedBloggerFeed(emptyList(), totalResults, nextStartIndex)
 
     val posts = ArrayList<StudyPost>(entries.length())
     for (i in 0 until entries.length()) {
@@ -496,7 +510,11 @@ object BloggerFeedParser {
         posts.add(post)
       }
     }
-    return ParsedBloggerFeed(posts = posts, totalResults = totalResults.coerceAtLeast(posts.size))
+    return ParsedBloggerFeed(
+      posts = posts,
+      totalResults = totalResults.coerceAtLeast(posts.size),
+      nextPageStartIndex = nextStartIndex,
+    )
   }
 
   fun parseFeedJson(rawJson: String): List<StudyPost> = parseFeedWithMetadata(rawJson).posts

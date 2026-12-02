@@ -139,7 +139,7 @@ fun SubjectDetailScreen(
       }
     }
 
-    item {
+    item(key = "study_material_label", contentType = "section_label") {
       Text(
         text = "Study Material",
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -191,7 +191,7 @@ fun CategoryPostsScreen(
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "category_header", contentType = "sub_header") {
       SubScreenHeader(
         eyebrow = "$className • $subjectName",
         title = categoryTitle,
@@ -201,7 +201,7 @@ fun CategoryPostsScreen(
     }
 
     if (filteredPosts.isEmpty()) {
-      item {
+      item(key = "category_empty", contentType = "empty_state") {
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,

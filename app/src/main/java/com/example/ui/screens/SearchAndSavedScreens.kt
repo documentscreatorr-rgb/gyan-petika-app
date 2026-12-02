@@ -60,6 +60,8 @@ fun SearchScreen(
   val extended = LocalGyanExtendedColors.current
   val results = uiState.searchResults
   val listState = rememberLazyListState()
+  val pillRowState = rememberLazyListState()
+  val topicsRowState = rememberLazyListState()
   val suggestedTopics =
     listOf("Entrepreneurship", "Database", "Spreadsheet", "Digital Documentation", "Safety")
 
@@ -69,11 +71,11 @@ fun SearchScreen(
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "search_header", contentType = "brand_header") {
       GyanBrandHeader(onSettingsClick = onSettingsClick)
     }
 
-    item {
+    item(key = "search_input", contentType = "search_input") {
       OutlinedTextField(
         value = uiState.searchQuery,
         onValueChange = onQueryChange,
@@ -113,8 +115,9 @@ fun SearchScreen(
       )
     }
 
-    item {
+    item(key = "search_pills", contentType = "filter_pills_row") {
       LazyRow(
+        state = pillRowState,
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
       ) {
@@ -139,7 +142,7 @@ fun SearchScreen(
     }
 
     if (uiState.searchQuery.isBlank()) {
-      item {
+      item(key = "popular_topics", contentType = "popular_topics") {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
           Text(
             text = "Popular Topics",
@@ -147,7 +150,10 @@ fun SearchScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
           )
           Spacer(modifier = Modifier.height(8.dp))
-          LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          LazyRow(
+            state = topicsRowState,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
             items(suggestedTopics, key = { it }, contentType = { "topic_chip" }) { topic ->
               Surface(
                 onClick = { onQueryChange(topic) },
@@ -169,7 +175,7 @@ fun SearchScreen(
       }
     }
 
-    item {
+    item(key = "results_header", contentType = "results_header") {
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -186,7 +192,7 @@ fun SearchScreen(
     }
 
     if (results.isEmpty()) {
-      item {
+      item(key = "search_empty", contentType = "empty_state") {
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,
@@ -252,11 +258,11 @@ fun SavedScreen(
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "saved_header", contentType = "brand_header") {
       GyanBrandHeader(onSettingsClick = onSettingsClick)
     }
 
-    item {
+    item(key = "saved_summary", contentType = "saved_summary") {
       Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -292,7 +298,7 @@ fun SavedScreen(
     }
 
     if (saved.isEmpty()) {
-      item {
+      item(key = "saved_empty", contentType = "empty_state") {
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,

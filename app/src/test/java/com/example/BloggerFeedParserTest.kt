@@ -79,7 +79,8 @@ class BloggerFeedParserTest {
                 {"term": "Current Affairs"}
               ],
               "link": [
-                {"rel": "alternate", "href": "https://gyanpetika.blogspot.com/2026/11/current-affairs.html"}
+                {"rel": "alternate", "href": "https://gyanpetika.blogspot.com/2026/11/current-affairs.html"},
+                {"rel": "next", "href": "https://gyanpetika.blogspot.com/feeds/posts/default?alt=json&start-index=101&max-results=100"}
               ]
             }
           ]
@@ -90,6 +91,7 @@ class BloggerFeedParserTest {
 
     val parsed = BloggerFeedParser.parseFeedWithMetadata(sampleJson)
     assertEquals(42, parsed.totalResults)
+    assertEquals(101, parsed.nextPageStartIndex)
     assertEquals(1, parsed.posts.size)
     val post = parsed.posts.first()
     assertEquals("Current Affairs", post.classTag)
@@ -298,6 +300,8 @@ class BloggerFeedParserTest {
     assertTrue(richHtml.contains("gpRestoreOriginalTexts"))
     assertTrue(richHtml.contains("data-gp-sticky-nav"))
     assertTrue(richHtml.contains("overflow-x: clip"))
+    assertTrue(richHtml.contains("user-scalable=yes"))
+    assertTrue(richHtml.contains("maximum-scale=4.0"))
     assertTrue(richHtml.contains(":where(#gp-post-root button)"))
     assertFalse(richHtml.contains("#gp-post-root button {"))
     assertEquals(11, TranslationLanguages.supported.size)

@@ -28,6 +28,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -81,11 +84,13 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -148,6 +153,8 @@ fun ArticleReaderScreen(
   val cleanListState = rememberLazyListState()
   val isSaved = post.id in preferences.savedPostIds
   val baseFontSp = preferences.customFontSizeSp
+  var cleanZoomScale by remember(post.id) { mutableFloatStateOf(1f) }
+  val cleanEffectiveFontSp = (baseFontSp * cleanZoomScale).roundToInt().coerceIn(11, 38)
   var useFullPostView by rememberSaveable(post.id) { mutableStateOf(true) }
   var activePostWebView by remember(post.id) { mutableStateOf<WebView?>(null) }
   var isDispatchingPrint by remember(post.id) { mutableStateOf(false) }
@@ -319,6 +326,22 @@ fun ArticleReaderScreen(
             modifier =
               Modifier.fillMaxSize()
                 .pointerInput(post.id) {
+                  awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                      val event = awaitPointerEvent()
+                      val pressed = event.changes.count { it.pressed }
+                      if (pressed >= 2) {
+                        val zoomChange = event.calculateZoom()
+                        if (zoomChange != 1f) {
+                          cleanZoomScale = (cleanZoomScale * zoomChange).coerceIn(0.78f, 2.5f)
+                          event.changes.forEach { it.consume() }
+                        }
+                      }
+                    } while (event.changes.any { it.pressed })
+                  }
+                }
+                .pointerInput(post.id) {
                   detectTapGestures(onTap = { toggleTopNav() })
                 },
           ) {
@@ -326,7 +349,7 @@ fun ArticleReaderScreen(
               ArticleMetadataHeader(
                 post = post,
                 displayTitle = displayTitle,
-                baseFontSp = baseFontSp,
+                baseFontSp = cleanEffectiveFontSp,
                 useFullPostView = false,
                 onSelectFullPost = {
                   useFullPostView = true
@@ -347,7 +370,7 @@ fun ArticleReaderScreen(
               key = { idx, _ -> idx },
               contentType = { _, block -> block::class },
             ) { _, block ->
-              RenderCleanBlock(block = block, baseFontSp = baseFontSp, postTitle = displayTitle)
+              RenderCleanBlock(block = block, baseFontSp = cleanEffectiveFontSp, postTitle = displayTitle)
             }
 
             item(key = "clean_bottom_spacer", contentType = "spacer") {
@@ -614,7 +637,7 @@ private fun FullPostHtmlWebView(
             )
           setBackgroundColor(AndroidColor.TRANSPARENT)
           isVerticalScrollBarEnabled = true
-          isHorizontalScrollBarEnabled = false
+          isHorizontalScrollBarEnabled = true
           isScrollbarFadingEnabled = true
           scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
           isNestedScrollingEnabled = true
@@ -627,7 +650,8 @@ private fun FullPostHtmlWebView(
             useWideViewPort = true
             loadWithOverviewMode = true
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            builtInZoomControls = false
+            setSupportZoom(true)
+            builtInZoomControls = true
             displayZoomControls = false
           }
 
@@ -803,7 +827,7 @@ internal fun buildRichPostHtml(
     <html$rootClass>
     <head>
       <meta charset="utf-8" />
-      <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=4.0, user-scalable=yes" />
       <style id="gp-theme-style">
         :root {
           --gp-bg: $bgHex;
@@ -1344,6 +1368,19 @@ internal fun buildRichPostHtml(
             return false;
           }
 
+          // Ignore tap-to-toggle toolbar shortly after multi-touch pinch zoom gestures
+          var lastMultiTouchMs = 0;
+          document.addEventListener('touchstart', function(ev) {
+            if (ev.touches && ev.touches.length > 1) {
+              lastMultiTouchMs = Date.now();
+            }
+          }, { passive: true });
+          document.addEventListener('touchend', function(ev) {
+            if (ev.touches && ev.touches.length > 0 && lastMultiTouchMs > 0 && (Date.now() - lastMultiTouchMs) < 500) {
+              lastMultiTouchMs = Date.now();
+            }
+          }, { passive: true });
+
           // Handle in-page #anchor jumps natively inside WebView and toggle top navigation on single non-interactive tap
           document.addEventListener('click', function(ev) {
             var anchor = ev.target && ev.target.closest ? ev.target.closest('a[href^="#"]') : null;
@@ -1360,6 +1397,7 @@ internal fun buildRichPostHtml(
                 }
               }
             }
+            if ((Date.now() - lastMultiTouchMs) < 400) return;
             if (ev.defaultPrevented || isInteractiveTapTarget(ev.target)) return;
             if (window.GyanBridge && window.GyanBridge.onToggleTopNav) {
               window.GyanBridge.onToggleTopNav();

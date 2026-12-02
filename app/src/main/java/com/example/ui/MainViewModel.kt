@@ -1,6 +1,10 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
@@ -19,10 +23,12 @@ import com.example.data.TranslationLanguage
 import com.example.data.TranslationResult
 import com.example.data.UserPreferences
 import com.example.ui.theme.AppThemeMode
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -82,20 +88,19 @@ data class MainUiState(
 
   val searchResults: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
     val q = searchQuery.trim().lowercase()
-    posts.filter { post ->
-      val classMatches =
-        searchClassFilter == "All" || matchesFilterPill(post, searchClassFilter)
-      val queryMatches =
-        q.isBlank() ||
-          post.title.lowercase().contains(q) ||
-          post.subjectTag.lowercase().contains(q) ||
-          post.categoryLabel.lowercase().contains(q) ||
-          post.subLabel.lowercase().contains(q) ||
-          post.snippet.lowercase().contains(q) ||
-          post.labels.any { it.lowercase().contains(q) }
-      classMatches && queryMatches
+    if (q.isBlank() && searchClassFilter == "All") {
+      posts
+    } else {
+      posts.filter { post ->
+        val classMatches =
+          searchClassFilter == "All" || matchesFilterPill(post, searchClassFilter)
+        val queryMatches = q.isBlank() || post.searchableLower.contains(q)
+        classMatches && queryMatches
+      }
     }
   }
+
+  private val subjectQueryCache = ConcurrentHashMap<String, List<StudyPost>>()
 
   private fun matchesFilterPill(post: StudyPost, filter: String): Boolean {
     if (filter.equals("Study Material", ignoreCase = true)) {
@@ -141,15 +146,29 @@ data class MainUiState(
     subjectName: String,
     categoryTitle: String? = null,
   ): List<StudyPost> {
-    val exactSubject =
-      posts.filter { post ->
-        SubjectMatcher.postMatchesClass(post, className) &&
-          SubjectMatcher.postMatchesSubject(post, subjectName)
+    val normalizedCategory =
+      if (categoryTitle.isNullOrBlank() || categoryTitle.equals("All Posts", ignoreCase = true)) {
+        ""
+      } else {
+        categoryTitle
       }
-    if (categoryTitle.isNullOrBlank() || categoryTitle.equals("All Posts", ignoreCase = true)) {
-      return exactSubject
+    val key = "$className|$subjectName|$normalizedCategory"
+    return subjectQueryCache.getOrPut(key) {
+      val exactSubject =
+        if (normalizedCategory.isEmpty()) {
+          posts.filter { post ->
+            SubjectMatcher.postMatchesClass(post, className) &&
+              SubjectMatcher.postMatchesSubject(post, subjectName)
+          }
+        } else {
+          postsForSubject(className, subjectName, null)
+        }
+      if (normalizedCategory.isEmpty()) {
+        exactSubject
+      } else {
+        exactSubject.filter { post -> SubjectMatcher.postMatchesCategory(post, normalizedCategory) }
+      }
     }
-    return exactSubject.filter { post -> SubjectMatcher.postMatchesCategory(post, categoryTitle) }
   }
 
   val noticePosts: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
@@ -203,7 +222,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
   private val translationCache = mutableMapOf<String, TranslationResult>()
   private val liveSyncApplied = AtomicBoolean(false)
   private val syncInFlight = AtomicBoolean(false)
+  private var retrySyncJob: Job? = null
+  private var autoRetryCount = 0
   @Volatile private var lastAutoSyncCompletedMs: Long = 0L
+
+  private val connectivityManager =
+    application.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+  private val networkCallback =
+    object : ConnectivityManager.NetworkCallback() {
+      override fun onAvailable(network: Network) {
+        if (!liveSyncApplied.get()) {
+          syncFeed(silent = true)
+        }
+      }
+
+      override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
+        if (
+          !liveSyncApplied.get() &&
+            networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        ) {
+          syncFeed(silent = true)
+        }
+      }
+    }
+  private var networkCallbackRegistered = false
 
   val preferences: StateFlow<UserPreferences> =
     prefsRepository.preferencesFlow.stateIn(
@@ -252,11 +294,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       )
     }.stateIn(
       scope = viewModelScope,
-      started = SharingStarted.WhileSubscribed(5000),
+      started = SharingStarted.Eagerly,
       initialValue = MainUiState(),
     )
 
   init {
+    runCatching {
+      connectivityManager?.registerDefaultNetworkCallback(networkCallback)
+      networkCallbackRegistered = true
+    }
     // Launch instant cache read and silent live sync in parallel at t = 0ms
     viewModelScope.launch {
       val cached = studyRepository.loadCachedOrBundledPosts()
@@ -268,9 +314,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     syncFeed(silent = true)
   }
 
+  override fun onCleared() {
+    if (networkCallbackRegistered) {
+      runCatching { connectivityManager?.unregisterNetworkCallback(networkCallback) }
+      networkCallbackRegistered = false
+    }
+    super.onCleared()
+  }
+
   fun autoSyncIfStale(minIntervalMs: Long = 15_000L) {
     val now = System.currentTimeMillis()
-    if (now - lastAutoSyncCompletedMs >= minIntervalMs) {
+    if (!liveSyncApplied.get() || now - lastAutoSyncCompletedMs >= minIntervalMs) {
       syncFeed(silent = true)
     }
   }
@@ -322,6 +376,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
   fun syncFeed(silent: Boolean = false) {
     if (!syncInFlight.compareAndSet(false, true)) return
+    retrySyncJob?.cancel()
     viewModelScope.launch {
       try {
         if (!silent) {
@@ -335,6 +390,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               // Avoid shrinking an already-loaded cache list with partial page 1 before remaining pages finish
               if (isFinal || livePosts.size >= _posts.value.size) {
                 liveSyncApplied.set(true)
+                autoRetryCount = 0
                 _posts.value = livePosts
                 _syncStatus.update {
                   it.copy(
@@ -365,6 +421,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             if (!silent) {
               _statusBannerMessage.value = "Offline mode active — showing cached study notes."
+            } else if (!liveSyncApplied.get() && autoRetryCount < 3) {
+              val attemptDelayMs = (autoRetryCount + 1) * 2_000L
+              autoRetryCount++
+              retrySyncJob =
+                viewModelScope.launch {
+                  delay(attemptDelayMs)
+                  retrySyncJob = null
+                  if (!liveSyncApplied.get()) {
+                    syncFeed(silent = true)
+                  }
+                }
             }
           }
       } finally {

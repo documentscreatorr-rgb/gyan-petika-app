@@ -60,7 +60,7 @@ fun NoticesScreen(
     contentPadding = PaddingValues(bottom = 24.dp),
     verticalArrangement = Arrangement.spacedBy(12.dp),
   ) {
-    item {
+    item(key = "notices_header", contentType = "sub_header") {
       SubScreenHeader(
         eyebrow = stringResource(R.string.brand_title),
         title = stringResource(R.string.notices_screen_title),
@@ -72,7 +72,7 @@ fun NoticesScreen(
     }
 
     if (noticePosts.isEmpty()) {
-      item {
+      item(key = "notices_empty", contentType = "empty_state") {
         Surface(
           shape = RoundedCornerShape(18.dp),
           color = MaterialTheme.colorScheme.surface,

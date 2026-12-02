@@ -3,7 +3,6 @@ package com.example.ui.screens
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -145,7 +144,7 @@ fun HomeScreen(
     }
 
     if (isHomeOverview) {
-      item {
+      item(key = "explore_by_class", contentType = "explore_by_class") {
         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
           Text(
             text = stringResource(R.string.explore_by_class),
@@ -198,7 +197,7 @@ fun HomeScreen(
         }
       }
 
-      item {
+      item(key = "notice_section", contentType = "notice_section") {
         HomeNoticeSection(
           allNotices = uiState.noticePosts,
           newNoticesCount = lastDayNotices.size,
@@ -208,11 +207,11 @@ fun HomeScreen(
         )
       }
 
-      item {
+      item(key = "copyright_footer", contentType = "copyright_footer") {
         HomeCopyrightFooter(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
       }
     } else {
-      item {
+      item(key = "filter_header", contentType = "filter_header") {
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -283,7 +282,7 @@ fun HomeScreen(
       }
 
       if (filteredPosts.isEmpty()) {
-        item {
+        item(key = "empty_filter", contentType = "empty_state") {
           Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surface,
@@ -410,15 +409,18 @@ private fun HomeNoticeSection(
       } else {
         Column(modifier = Modifier.fillMaxWidth()) {
           recentNotices.forEachIndexed { index, notice ->
-            Row(
+            Surface(
+              onClick = { onOpenNotice(notice) },
+              color = Color.Transparent,
               modifier =
                 Modifier.fillMaxWidth()
                   .minimumInteractiveComponentSize()
-                  .clickable { onOpenNotice(notice) }
-                  .padding(horizontal = 14.dp, vertical = 12.dp)
                   .testTag("home_notice_item_$index"),
-              verticalAlignment = Alignment.CenterVertically,
             ) {
+              Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
               Box(
                 modifier =
                   Modifier.size(26.dp)
@@ -455,6 +457,7 @@ private fun HomeNoticeSection(
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(18.dp),
               )
+              }
             }
             if (index < recentNotices.lastIndex) {
               HorizontalDivider(

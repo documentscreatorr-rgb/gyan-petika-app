@@ -54,7 +54,26 @@ data class StudyPost(
   val banner: ArticleBanner? = null,
   val isBundled: Boolean = false,
   val publishedEpochMs: Long = 0L,
-)
+) {
+  val normalizedLabels: List<String> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    labels.map(SubjectMatcher::normalize).filter { it.isNotBlank() }
+  }
+
+  val normalizedTitle: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    SubjectMatcher.normalize(title)
+  }
+
+  val searchableLower: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+    buildString {
+      append(title.lowercase())
+      append('\n').append(subjectTag.lowercase())
+      append('\n').append(categoryLabel.lowercase())
+      append('\n').append(subLabel.lowercase())
+      append('\n').append(snippet.lowercase())
+      labels.forEach { append('\n').append(it.lowercase()) }
+    }
+  }
+}
 
 @Immutable
 data class ClassHubInfo(
