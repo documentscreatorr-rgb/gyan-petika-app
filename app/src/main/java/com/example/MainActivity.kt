@@ -4,15 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -73,6 +70,12 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.data.StudyPost
 import com.example.ui.MainViewModel
+import com.example.ui.components.BOOK_TURN_BACK_MS
+import com.example.ui.components.BOOK_TURN_FORWARD_MS
+import com.example.ui.components.BookPageTurnCoordinator
+import com.example.ui.components.BookPageTurnDestination
+import com.example.ui.components.GyanPetikaChestOverlay
+import com.example.ui.components.PetikaAnimationMode
 import com.example.ui.screens.ArticleReaderScreen
 import com.example.ui.screens.CategoryPostsScreen
 import com.example.ui.screens.ClassHubScreen
@@ -155,7 +158,10 @@ class MainActivity : ComponentActivity() {
         themeMode = themeSettings.themeMode,
         eyeComfortPaperMode = themeSettings.eyeComfortPaperMode,
       ) {
-        GyanPetikaApp(viewModel = viewModel)
+        GyanPetikaApp(
+          viewModel = viewModel,
+          onFinishClose = { finish() },
+        )
       }
     }
     val launchIntent = intent
@@ -169,7 +175,10 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun GyanPetikaApp(viewModel: MainViewModel) {
+private fun GyanPetikaApp(
+  viewModel: MainViewModel,
+  onFinishClose: () -> Unit = {},
+) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val translateUiState by viewModel.translateUiState.collectAsStateWithLifecycle()
   val navController = rememberNavController()
@@ -177,7 +186,17 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
   val currentRoute = navBackStackEntry?.destination?.route
   val snackbarHostState = remember { SnackbarHostState() }
   var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+  var hasPlayedLaunchChest by rememberSaveable { mutableStateOf(false) }
+  var isClosingApp by remember { mutableStateOf(false) }
   val lifecycleOwner = LocalLifecycleOwner.current
+  val canPopBack = navController.previousBackStackEntry != null
+
+  // Intercept app-closing Back press at root so Gyan Petika locks with the key before exiting.
+  BackHandler(
+    enabled = !isClosingApp && !showSettingsSheet && !canPopBack && hasPlayedLaunchChest,
+  ) {
+    isClosingApp = true
+  }
 
   DisposableEffect(lifecycleOwner, viewModel) {
     val observer =
@@ -319,8 +338,7 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
           modifier = Modifier.weight(1f).fillMaxHeight(),
           contentAlignment = Alignment.TopCenter,
         ) {
-          val emphasizedDecelerate = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
-          val emphasizedAccelerate = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
+          val bookTurnCoordinator = remember { BookPageTurnCoordinator() }
           val openSettings = remember { { showSettingsSheet = true } }
           val openSearch = remember(navigateToTab) { { navigateToTab(Routes.SEARCH) } }
           val openHome = remember(navigateToTab) { { navigateToTab(Routes.HOME) } }
@@ -335,99 +353,97 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
             startDestination = Routes.HOME,
             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
             enterTransition = {
-              fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
-                slideInHorizontally(animationSpec = tween(230, easing = emphasizedDecelerate)) {
-                  it / 10
-                }
+              bookTurnCoordinator.onForwardTurn(
+                enteringId = targetState.id,
+                exitingId = initialState.id,
+              )
+              fadeIn(animationSpec = tween(BOOK_TURN_FORWARD_MS), initialAlpha = 0.99f)
             },
             exitTransition = {
-              fadeOut(animationSpec = tween(140, easing = emphasizedAccelerate)) +
-                slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) {
-                  -it / 24
-                }
+              fadeOut(animationSpec = tween(BOOK_TURN_FORWARD_MS), targetAlpha = 0.99f)
             },
             popEnterTransition = {
-              fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
-                slideInHorizontally(animationSpec = tween(210, easing = emphasizedDecelerate)) {
-                  -it / 24
-                }
+              bookTurnCoordinator.onBackTurn(
+                poppingId = initialState.id,
+                returningId = targetState.id,
+              )
+              fadeIn(animationSpec = tween(BOOK_TURN_BACK_MS), initialAlpha = 0.99f)
             },
             popExitTransition = {
-              fadeOut(animationSpec = tween(150, easing = emphasizedAccelerate)) +
-                slideOutHorizontally(animationSpec = tween(200, easing = emphasizedDecelerate)) {
-                  it / 10
-                }
+              bookTurnCoordinator.onBackTurn(
+                poppingId = initialState.id,
+                returningId = targetState.id,
+              )
+              fadeOut(animationSpec = tween(BOOK_TURN_BACK_MS), targetAlpha = 0.99f)
             },
           ) {
-            composable(
-              route = Routes.HOME,
-              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
-              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
-            ) {
-              HomeScreen(
-                uiState = uiState,
-                onSettingsClick = openSettings,
-                onSearchClick = openSearch,
-                onSelectClassPill = viewModel::selectClassFilter,
-                onOpenClassHub = openClassHub,
-                onViewAllNoticesClick = openNotices,
-                onOpenPost = openPost,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onSyncFeed = triggerManualSync,
-              )
+            composable(route = Routes.HOME) { entry ->
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                HomeScreen(
+                  uiState = uiState,
+                  onSettingsClick = openSettings,
+                  onSearchClick = openSearch,
+                  onSelectClassPill = viewModel::selectClassFilter,
+                  onOpenClassHub = openClassHub,
+                  onViewAllNoticesClick = openNotices,
+                  onOpenPost = openPost,
+                  onToggleBookmark = viewModel::toggleBookmark,
+                  onSyncFeed = triggerManualSync,
+                )
+              }
             }
 
-            composable(Routes.NOTICES) {
-              NoticesScreen(
-                uiState = uiState,
-                onBackClick = safePopBackStack,
-                onOpenPost = openPost,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onAutoSync = triggerAutoSync,
-              )
+            composable(Routes.NOTICES) { entry ->
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                NoticesScreen(
+                  uiState = uiState,
+                  onBackClick = safePopBackStack,
+                  onOpenPost = openPost,
+                  onToggleBookmark = viewModel::toggleBookmark,
+                  onAutoSync = triggerAutoSync,
+                )
+              }
             }
 
-            composable(
-              route = Routes.SEARCH,
-              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
-              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
-            ) {
-              SearchScreen(
-                uiState = uiState,
-                onQueryChange = viewModel::updateSearchQuery,
-                onClassFilterChange = viewModel::updateSearchClassFilter,
-                onSettingsClick = openSettings,
-                onOpenPost = openPost,
-                onToggleBookmark = viewModel::toggleBookmark,
-              )
+            composable(route = Routes.SEARCH) { entry ->
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                SearchScreen(
+                  uiState = uiState,
+                  onQueryChange = viewModel::updateSearchQuery,
+                  onClassFilterChange = viewModel::updateSearchClassFilter,
+                  onSettingsClick = openSettings,
+                  onOpenPost = openPost,
+                  onToggleBookmark = viewModel::toggleBookmark,
+                )
+              }
             }
 
-            composable(
-              route = Routes.SAVED,
-              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
-              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
-            ) {
-              SavedScreen(
-                uiState = uiState,
-                onSettingsClick = openSettings,
-                onOpenPost = openPost,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onBrowseHomeClick = openHome,
-              )
+            composable(route = Routes.SAVED) { entry ->
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                SavedScreen(
+                  uiState = uiState,
+                  onSettingsClick = openSettings,
+                  onOpenPost = openPost,
+                  onToggleBookmark = viewModel::toggleBookmark,
+                  onBrowseHomeClick = openHome,
+                )
+              }
             }
 
             composable(
               route = Routes.CLASS_HUB,
               arguments = listOf(navArgument("className") { type = NavType.StringType }),
             ) { entry ->
-              val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
-              ClassHubScreen(
-                className = className,
-                onBackClick = safePopBackStack,
-                onSelectSubject = { subject ->
-                  navigateSingleTop(Routes.subjectDetail(className, subject.name))
-                },
-              )
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
+                ClassHubScreen(
+                  className = className,
+                  onBackClick = safePopBackStack,
+                  onSelectSubject = { subject ->
+                    navigateSingleTop(Routes.subjectDetail(className, subject.name))
+                  },
+                )
+              }
             }
 
             composable(
@@ -438,23 +454,25 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                   navArgument("subjectName") { type = NavType.StringType },
                 ),
             ) { entry ->
-              val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
-              val subjectName =
-                Uri.decode(entry.arguments?.getString("subjectName") ?: "Information Technology")
-              val subjectPosts =
-                remember(uiState.posts, className, subjectName) {
-                  viewModel.postsForSubject(className, subjectName, null)
-                }
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
+                val subjectName =
+                  Uri.decode(entry.arguments?.getString("subjectName") ?: "Information Technology")
+                val subjectPosts =
+                  remember(uiState.posts, className, subjectName) {
+                    viewModel.postsForSubject(className, subjectName, null)
+                  }
 
-              SubjectDetailScreen(
-                className = className,
-                subjectName = subjectName,
-                allSubjectPosts = subjectPosts,
-                onBackClick = safePopBackStack,
-                onOpenCategory = { categoryTitle ->
-                  navigateSingleTop(Routes.categoryPosts(className, subjectName, categoryTitle))
-                },
-              )
+                SubjectDetailScreen(
+                  className = className,
+                  subjectName = subjectName,
+                  allSubjectPosts = subjectPosts,
+                  onBackClick = safePopBackStack,
+                  onOpenCategory = { categoryTitle ->
+                    navigateSingleTop(Routes.categoryPosts(className, subjectName, categoryTitle))
+                  },
+                )
+              }
             }
 
             composable(
@@ -466,86 +484,90 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                   navArgument("categoryTitle") { type = NavType.StringType },
                 ),
             ) { entry ->
-              val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
-              val subjectName =
-                Uri.decode(entry.arguments?.getString("subjectName") ?: "Information Technology")
-              val categoryTitle =
-                Uri.decode(entry.arguments?.getString("categoryTitle") ?: "All Posts")
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                val className = Uri.decode(entry.arguments?.getString("className") ?: "Class 10")
+                val subjectName =
+                  Uri.decode(entry.arguments?.getString("subjectName") ?: "Information Technology")
+                val categoryTitle =
+                  Uri.decode(entry.arguments?.getString("categoryTitle") ?: "All Posts")
 
-              val allSubjectPosts =
-                remember(uiState.posts, className, subjectName) {
-                  viewModel.postsForSubject(className, subjectName, null)
-                }
-              val filteredPosts =
-                remember(uiState.posts, className, subjectName, categoryTitle) {
-                  viewModel.postsForSubject(className, subjectName, categoryTitle)
-                }
-
-              CategoryPostsScreen(
-                className = className,
-                subjectName = subjectName,
-                categoryTitle = categoryTitle,
-                filteredPosts = filteredPosts,
-                allSubjectPosts = allSubjectPosts,
-                savedPostIds = uiState.preferences.savedPostIds,
-                density = uiState.preferences.listDensity,
-                onBackClick = safePopBackStack,
-                onOpenPost = openPost,
-                onToggleBookmark = viewModel::toggleBookmark,
-                onShowAllSubjectPosts = {
-                  navController.navigate(Routes.categoryPosts(className, subjectName, "All Posts")) {
-                    popUpTo(Routes.subjectDetail(className, subjectName)) { inclusive = false }
-                    launchSingleTop = true
+                val allSubjectPosts =
+                  remember(uiState.posts, className, subjectName) {
+                    viewModel.postsForSubject(className, subjectName, null)
                   }
-                },
-              )
+                val filteredPosts =
+                  remember(uiState.posts, className, subjectName, categoryTitle) {
+                    viewModel.postsForSubject(className, subjectName, categoryTitle)
+                  }
+
+                CategoryPostsScreen(
+                  className = className,
+                  subjectName = subjectName,
+                  categoryTitle = categoryTitle,
+                  filteredPosts = filteredPosts,
+                  allSubjectPosts = allSubjectPosts,
+                  savedPostIds = uiState.preferences.savedPostIds,
+                  density = uiState.preferences.listDensity,
+                  onBackClick = safePopBackStack,
+                  onOpenPost = openPost,
+                  onToggleBookmark = viewModel::toggleBookmark,
+                  onShowAllSubjectPosts = {
+                    navController.navigate(Routes.categoryPosts(className, subjectName, "All Posts")) {
+                      popUpTo(Routes.subjectDetail(className, subjectName)) { inclusive = false }
+                      launchSingleTop = true
+                    }
+                  },
+                )
+              }
             }
 
             composable(
               route = Routes.READER,
               arguments = listOf(navArgument("postId") { type = NavType.StringType }),
             ) { entry ->
-              val postId = Uri.decode(entry.arguments?.getString("postId").orEmpty())
-              val post =
-                remember(uiState.posts, postId) {
-                  viewModel.findPostById(postId) ?: uiState.posts.first()
-                }
-              val context = LocalContext.current
-              ArticleReaderScreen(
-                post = post,
-                preferences = uiState.preferences,
-                translateUiState = translateUiState,
-                onBackClick = safePopBackStack,
-                onFontDecrease = { viewModel.stepReaderFontSize(-2) },
-                onFontIncrease = { viewModel.stepReaderFontSize(2) },
-                onTogglePaperMode = {
-                  viewModel.setEyeComfortPaperMode(!uiState.preferences.eyeComfortPaperMode)
-                },
-                onToggleBookmark = { viewModel.toggleBookmark(post.id) },
-                onLabelClick = { label ->
-                  viewModel.searchByLabel(label)
-                  navigateToTab(Routes.SEARCH)
-                },
-                onInternalPostLinkClick = { url ->
-                  val target = viewModel.findPostByUrl(url)
-                  if (target != null) {
-                    openPost(target)
-                  } else {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+              BookPageTurnDestination(entry = entry, coordinator = bookTurnCoordinator) {
+                val postId = Uri.decode(entry.arguments?.getString("postId").orEmpty())
+                val post =
+                  remember(uiState.posts, postId) {
+                    viewModel.findPostById(postId) ?: uiState.posts.first()
                   }
-                },
-                onTranslatePost = { modeKey, language, title, segments, onTranslated ->
-                  viewModel.translatePost(
-                    postId = post.id,
-                    modeKey = modeKey,
-                    targetLanguage = language,
-                    title = title,
-                    segments = segments,
-                    onTranslated = onTranslated,
-                  )
-                },
-                onResetTranslation = viewModel::resetTranslation,
-              )
+                val context = LocalContext.current
+                ArticleReaderScreen(
+                  post = post,
+                  preferences = uiState.preferences,
+                  translateUiState = translateUiState,
+                  onBackClick = safePopBackStack,
+                  onFontDecrease = { viewModel.stepReaderFontSize(-2) },
+                  onFontIncrease = { viewModel.stepReaderFontSize(2) },
+                  onTogglePaperMode = {
+                    viewModel.setEyeComfortPaperMode(!uiState.preferences.eyeComfortPaperMode)
+                  },
+                  onToggleBookmark = { viewModel.toggleBookmark(post.id) },
+                  onLabelClick = { label ->
+                    viewModel.searchByLabel(label)
+                    navigateToTab(Routes.SEARCH)
+                  },
+                  onInternalPostLinkClick = { url ->
+                    val target = viewModel.findPostByUrl(url)
+                    if (target != null) {
+                      openPost(target)
+                    } else {
+                      context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                    }
+                  },
+                  onTranslatePost = { modeKey, language, title, segments, onTranslated ->
+                    viewModel.translatePost(
+                      postId = post.id,
+                      modeKey = modeKey,
+                      targetLanguage = language,
+                      title = title,
+                      segments = segments,
+                      onTranslated = onTranslated,
+                    )
+                  },
+                  onResetTranslation = viewModel::resetTranslation,
+                )
+              }
             }
           }
         }
@@ -565,6 +587,18 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
         onSyncFeed = { viewModel.syncFeed(silent = false) },
         onRebuildCache = viewModel::rebuildCache,
         onResetDefaults = viewModel::resetDefaults,
+      )
+    }
+
+    if (!hasPlayedLaunchChest) {
+      GyanPetikaChestOverlay(
+        mode = PetikaAnimationMode.OPENING,
+        onFinished = { hasPlayedLaunchChest = true },
+      )
+    } else if (isClosingApp) {
+      GyanPetikaChestOverlay(
+        mode = PetikaAnimationMode.LOCKING,
+        onFinished = onFinishClose,
       )
     }
   }
