@@ -1,6 +1,10 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -31,6 +35,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -43,6 +49,7 @@ import com.example.data.StudyPost
 import com.example.ui.MainUiState
 import com.example.ui.components.GyanBrandHeader
 import com.example.ui.components.StudyPostRowCard
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.LocalGyanExtendedColors
 import com.example.ui.theme.PrimaryNavy
@@ -123,17 +130,33 @@ fun SearchScreen(
       ) {
         items(BundledContent.searchFilterPills, key = { it }, contentType = { "search_pill" }) { pill ->
           val selected = uiState.searchClassFilter == pill
+          val pillInteraction = remember { MutableInteractionSource() }
+          val containerColor by
+            animateColorAsState(
+              targetValue = if (selected) PrimaryNavy else MaterialTheme.colorScheme.surface,
+              animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+              label = "search_pill_bg",
+            )
+          val textColor by
+            animateColorAsState(
+              targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+              animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+              label = "search_pill_fg",
+            )
           Surface(
             onClick = { onClassFilterChange(pill) },
+            interactionSource = pillInteraction,
             shape = RoundedCornerShape(999.dp),
-            color = if (selected) PrimaryNavy else MaterialTheme.colorScheme.surface,
+            color = containerColor,
             border = if (selected) null else BorderStroke(1.dp, extended.border),
-            modifier = Modifier.minimumInteractiveComponentSize(),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .smoothPressScale(pillInteraction, pressedScale = 0.95f),
           ) {
             Text(
               text = pill,
               style = MaterialTheme.typography.labelLarge,
-              color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+              color = textColor,
               modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
             )
           }
@@ -155,12 +178,16 @@ fun SearchScreen(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             items(suggestedTopics, key = { it }, contentType = { "topic_chip" }) { topic ->
+              val topicInteraction = remember { MutableInteractionSource() }
               Surface(
                 onClick = { onQueryChange(topic) },
+                interactionSource = topicInteraction,
                 shape = RoundedCornerShape(10.dp),
                 color = extended.cardSubtle,
                 border = BorderStroke(1.dp, extended.border),
-                modifier = Modifier.minimumInteractiveComponentSize(),
+                modifier =
+                  Modifier.minimumInteractiveComponentSize()
+                    .smoothPressScale(topicInteraction, pressedScale = 0.95f),
               ) {
                 Text(
                   text = topic,
@@ -328,11 +355,16 @@ fun SavedScreen(
               color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(modifier = Modifier.height(14.dp))
+            val browseInteraction = remember { MutableInteractionSource() }
             Surface(
               onClick = onBrowseHomeClick,
+              interactionSource = browseInteraction,
               shape = RoundedCornerShape(12.dp),
               color = PrimaryNavy,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("browse_notes_button"),
+              modifier =
+                Modifier.minimumInteractiveComponentSize()
+                  .smoothPressScale(browseInteraction, pressedScale = 0.96f)
+                  .testTag("browse_notes_button"),
             ) {
               Text(
                 text = "Browse Study Notes",

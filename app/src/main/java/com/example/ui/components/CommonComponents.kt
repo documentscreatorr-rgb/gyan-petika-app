@@ -1,7 +1,13 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.InteractionSource
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,11 +36,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -52,6 +61,32 @@ import com.example.ui.theme.AccentGold
 import com.example.ui.theme.LocalGyanExtendedColors
 import com.example.ui.theme.PrimaryNavy
 import com.example.ui.theme.PrimaryNavyDark
+
+/**
+ * Render-layer-only spring scale on press so every touch feels silky and responsive
+ * without triggering relayout or child recomposition.
+ */
+fun Modifier.smoothPressScale(
+  interactionSource: InteractionSource,
+  pressedScale: Float = 0.975f,
+): Modifier =
+  composed {
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by
+      animateFloatAsState(
+        targetValue = if (isPressed) pressedScale else 1f,
+        animationSpec =
+          spring(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium,
+          ),
+        label = "press_scale",
+      )
+    graphicsLayer {
+      scaleX = scale
+      scaleY = scale
+    }
+  }
 
 @Composable
 fun GyanBrandHeader(
@@ -113,12 +148,17 @@ fun GyanBrandHeader(
       }
     }
 
+    val settingsInteraction = remember { MutableInteractionSource() }
     Surface(
       onClick = onSettingsClick,
+      interactionSource = settingsInteraction,
       shape = CircleShape,
       color = MaterialTheme.colorScheme.surface,
       border = BorderStroke(1.dp, extended.border),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_button"),
+      modifier =
+        Modifier.minimumInteractiveComponentSize()
+          .smoothPressScale(settingsInteraction, pressedScale = 0.93f)
+          .testTag("settings_button"),
     ) {
       Box(
         modifier = Modifier.size(44.dp),
@@ -147,12 +187,17 @@ fun SubScreenHeader(
   Column(
     modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
   ) {
+    val backInteraction = remember { MutableInteractionSource() }
     Surface(
       onClick = onBackClick,
+      interactionSource = backInteraction,
       shape = RoundedCornerShape(999.dp),
       color = MaterialTheme.colorScheme.surface,
       border = BorderStroke(1.dp, extended.border),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("back_button"),
+      modifier =
+        Modifier.minimumInteractiveComponentSize()
+          .smoothPressScale(backInteraction, pressedScale = 0.95f)
+          .testTag("back_button"),
     ) {
       Row(
         modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -206,13 +251,20 @@ fun SearchTriggerCard(
   modifier: Modifier = Modifier,
 ) {
   val extended = LocalGyanExtendedColors.current
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     onClick = onClick,
+    interactionSource = interactionSource,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
     tonalElevation = 1.dp,
-    modifier = modifier.fillMaxWidth().minimumInteractiveComponentSize().testTag("home_search_bar"),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .minimumInteractiveComponentSize()
+        .smoothPressScale(interactionSource, pressedScale = 0.985f)
+        .testTag("home_search_bar"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -250,13 +302,19 @@ fun StudyPostRowCard(
   val iconBoxSize = if (density == ListDensity.COMPACT) 38.dp else 46.dp
   val tagLabel = remember(post.subLabel, post.categoryLabel) { post.subLabel.ifBlank { post.categoryLabel } }
   val dateLabel = remember(post.publishedDate) { "• ${post.publishedDate}" }
+  val interactionSource = remember { MutableInteractionSource() }
 
   Surface(
     onClick = onPostClick,
+    interactionSource = interactionSource,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier = modifier.fillMaxWidth().testTag("post_card_${post.id}"),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .smoothPressScale(interactionSource, pressedScale = 0.98f)
+        .testTag("post_card_${post.id}"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 14.dp, vertical = verticalPadding),

@@ -3,8 +3,6 @@ package com.example
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Looper
-import android.webkit.WebSettings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -86,6 +84,7 @@ import com.example.ui.screens.SettingsBottomSheet
 import com.example.ui.screens.SubjectDetailScreen
 import com.example.ui.theme.GyanPetikaTheme
 import com.example.ui.theme.PrimaryNavy
+import com.example.util.WebViewPool
 import com.example.util.configureAppCheck
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -164,10 +163,7 @@ class MainActivity : ComponentActivity() {
       configureAppCheck(applicationContext, launchIntent)
     }
     window.decorView.post {
-      Looper.myQueue().addIdleHandler {
-        runCatching { WebSettings.getDefaultUserAgent(applicationContext) }
-        false
-      }
+      WebViewPool.warmUpOnIdle(applicationContext)
     }
   }
 }
@@ -323,49 +319,61 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
           modifier = Modifier.weight(1f).fillMaxHeight(),
           contentAlignment = Alignment.TopCenter,
         ) {
-          val emphasizedEasing = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
+          val emphasizedDecelerate = remember { CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f) }
+          val emphasizedAccelerate = remember { CubicBezierEasing(0.3f, 0.0f, 0.8f, 0.15f) }
+          val openSettings = remember { { showSettingsSheet = true } }
+          val openSearch = remember(navigateToTab) { { navigateToTab(Routes.SEARCH) } }
+          val openHome = remember(navigateToTab) { { navigateToTab(Routes.HOME) } }
+          val openClassHub =
+            remember(navigateSingleTop) { { className: String -> navigateSingleTop(Routes.classHub(className)) } }
+          val openNotices = remember(navigateSingleTop) { { navigateSingleTop(Routes.NOTICES) } }
+          val triggerManualSync = remember(viewModel) { { viewModel.syncFeed(silent = false) } }
+          val triggerAutoSync = remember(viewModel) { { viewModel.autoSyncIfStale(minIntervalMs = 15_000L) } }
+
           NavHost(
             navController = navController,
             startDestination = Routes.HOME,
             modifier = Modifier.widthIn(max = 920.dp).fillMaxSize(),
             enterTransition = {
-              fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing)) +
-                slideInHorizontally(animationSpec = tween(210, easing = emphasizedEasing)) {
+              fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(animationSpec = tween(230, easing = emphasizedDecelerate)) {
                   it / 10
                 }
             },
             exitTransition = {
-              fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+              fadeOut(animationSpec = tween(140, easing = emphasizedAccelerate)) +
+                slideOutHorizontally(animationSpec = tween(200, easing = FastOutSlowInEasing)) {
+                  -it / 24
+                }
             },
             popEnterTransition = {
-              fadeIn(animationSpec = tween(140, easing = FastOutSlowInEasing))
+              fadeIn(animationSpec = tween(170, easing = FastOutSlowInEasing)) +
+                slideInHorizontally(animationSpec = tween(210, easing = emphasizedDecelerate)) {
+                  -it / 24
+                }
             },
             popExitTransition = {
-              fadeOut(animationSpec = tween(150, easing = FastOutSlowInEasing)) +
-                slideOutHorizontally(animationSpec = tween(190, easing = emphasizedEasing)) {
+              fadeOut(animationSpec = tween(150, easing = emphasizedAccelerate)) +
+                slideOutHorizontally(animationSpec = tween(200, easing = emphasizedDecelerate)) {
                   it / 10
                 }
             },
           ) {
             composable(
               route = Routes.HOME,
-              enterTransition = { fadeIn(animationSpec = tween(120)) },
-              exitTransition = { fadeOut(animationSpec = tween(100)) },
+              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
+              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
             ) {
               HomeScreen(
                 uiState = uiState,
-                onSettingsClick = { showSettingsSheet = true },
-                onSearchClick = { navigateToTab(Routes.SEARCH) },
+                onSettingsClick = openSettings,
+                onSearchClick = openSearch,
                 onSelectClassPill = viewModel::selectClassFilter,
-                onOpenClassHub = { className ->
-                  navigateSingleTop(Routes.classHub(className))
-                },
-                onViewAllNoticesClick = {
-                  navigateSingleTop(Routes.NOTICES)
-                },
+                onOpenClassHub = openClassHub,
+                onViewAllNoticesClick = openNotices,
                 onOpenPost = openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
-                onSyncFeed = { viewModel.syncFeed(silent = false) },
+                onSyncFeed = triggerManualSync,
               )
             }
 
@@ -375,20 +383,20 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
                 onBackClick = safePopBackStack,
                 onOpenPost = openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
-                onAutoSync = { viewModel.autoSyncIfStale(minIntervalMs = 15_000L) },
+                onAutoSync = triggerAutoSync,
               )
             }
 
             composable(
               route = Routes.SEARCH,
-              enterTransition = { fadeIn(animationSpec = tween(120)) },
-              exitTransition = { fadeOut(animationSpec = tween(100)) },
+              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
+              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
             ) {
               SearchScreen(
                 uiState = uiState,
                 onQueryChange = viewModel::updateSearchQuery,
                 onClassFilterChange = viewModel::updateSearchClassFilter,
-                onSettingsClick = { showSettingsSheet = true },
+                onSettingsClick = openSettings,
                 onOpenPost = openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
               )
@@ -396,15 +404,15 @@ private fun GyanPetikaApp(viewModel: MainViewModel) {
 
             composable(
               route = Routes.SAVED,
-              enterTransition = { fadeIn(animationSpec = tween(120)) },
-              exitTransition = { fadeOut(animationSpec = tween(100)) },
+              enterTransition = { fadeIn(animationSpec = tween(135, easing = FastOutSlowInEasing)) },
+              exitTransition = { fadeOut(animationSpec = tween(115, easing = FastOutSlowInEasing)) },
             ) {
               SavedScreen(
                 uiState = uiState,
-                onSettingsClick = { showSettingsSheet = true },
+                onSettingsClick = openSettings,
                 onOpenPost = openPost,
                 onToggleBookmark = viewModel::toggleBookmark,
-                onBrowseHomeClick = { navigateToTab(Routes.HOME) },
+                onBrowseHomeClick = openHome,
               )
             }
 

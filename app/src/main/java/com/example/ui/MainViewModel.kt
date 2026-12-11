@@ -125,7 +125,7 @@ data class MainUiState(
           post.title.contains("board notice", ignoreCase = true) ||
           post.title.contains("cbse notice", ignoreCase = true) ||
           post.title.contains("date sheet", ignoreCase = true) ||
-          Regex("\\bnotices?\\b", RegexOption.IGNORE_CASE).containsMatchIn(post.title)
+          NOTICE_WORD_REGEX.containsMatchIn(post.title)
       filter.equals("Question Papers", ignoreCase = true) ->
         post.materialCategory.contains("Question Paper", ignoreCase = true) ||
           post.labels.any {
@@ -188,6 +188,7 @@ data class MainUiState(
 
   private companion object {
     const val ONE_DAY_MILLIS = 24L * 60L * 60L * 1000L
+    val NOTICE_WORD_REGEX = Regex("\\bnotices?\\b", RegexOption.IGNORE_CASE)
   }
 
   val savedPosts: List<StudyPost> by lazy(LazyThreadSafetyMode.NONE) {
@@ -391,14 +392,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
               if (isFinal || livePosts.size >= _posts.value.size) {
                 liveSyncApplied.set(true)
                 autoRetryCount = 0
-                _posts.value = livePosts
-                _syncStatus.update {
-                  it.copy(
-                    isSyncing = false,
-                    isLiveConnected = true,
-                    cachedPostsCount = livePosts.size,
-                    lastError = null,
-                  )
+                if (postsDiffer(_posts.value, livePosts)) {
+                  _posts.value = livePosts
+                }
+                _syncStatus.update { current ->
+                  if (
+                    !current.isSyncing &&
+                      current.isLiveConnected &&
+                      current.cachedPostsCount == livePosts.size &&
+                      current.lastError == null
+                  ) {
+                    current
+                  } else {
+                    current.copy(
+                      isSyncing = false,
+                      isLiveConnected = true,
+                      cachedPostsCount = livePosts.size,
+                      lastError = null,
+                    )
+                  }
                 }
               }
             },
@@ -557,5 +569,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
       prefsRepository.resetDefaults()
       _statusBannerMessage.value = "Preferences reset to defaults."
     }
+  }
+
+  private fun postsDiffer(oldList: List<StudyPost>, newList: List<StudyPost>): Boolean {
+    if (oldList === newList) return false
+    if (oldList.size != newList.size) return true
+    for (i in oldList.indices) {
+      val a = oldList[i]
+      val b = newList[i]
+      if (
+        a.id != b.id ||
+          a.title != b.title ||
+          a.publishedEpochMs != b.publishedEpochMs ||
+          a.htmlContent.length != b.htmlContent.length ||
+          a.labels != b.labels ||
+          a.isBundled != b.isBundled
+      ) {
+        return true
+      }
+    }
+    return false
   }
 }

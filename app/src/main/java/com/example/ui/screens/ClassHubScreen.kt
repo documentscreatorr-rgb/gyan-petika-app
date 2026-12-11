@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,6 +52,7 @@ import com.example.data.BundledContent
 import com.example.data.SubjectAccent
 import com.example.data.SubjectItem
 import com.example.ui.components.SubScreenHeader
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BadgeBlue
 import com.example.ui.theme.BadgeGreen
 import com.example.ui.theme.BadgeOrange
@@ -104,13 +106,18 @@ private fun SubjectGridCard(
   val extended = LocalGyanExtendedColors.current
   val accentColor = accentColorFor(subject.accent)
   val icon = iconForSubject(subject.id)
+  val interactionSource = remember { MutableInteractionSource() }
 
   Surface(
     onClick = onClick,
+    interactionSource = interactionSource,
     shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier = Modifier.fillMaxWidth().testTag("subject_card_${subject.id}"),
+    modifier =
+      Modifier.fillMaxWidth()
+        .smoothPressScale(interactionSource, pressedScale = 0.965f)
+        .testTag("subject_card_${subject.id}"),
   ) {
     Column(modifier = Modifier.padding(16.dp)) {
       Box(

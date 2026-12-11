@@ -21,6 +21,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -96,6 +100,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -123,6 +128,7 @@ import com.example.ui.theme.HeroGradientMid
 import com.example.ui.theme.HeroGradientStart
 import com.example.ui.theme.LocalGyanExtendedColors
 import com.example.ui.theme.PrimaryNavy
+import com.example.util.WebViewPool
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -254,8 +260,22 @@ fun ArticleReaderScreen(
       // Top Navigation Bar: toggles smoothly on single tap; keeps WebView & sticky MCQ timer below it when visible.
       AnimatedVisibility(
         visible = isTopNavVisible,
-        enter = expandVertically(animationSpec = tween(220)) + fadeIn(tween(220)),
-        exit = shrinkVertically(animationSpec = tween(220)) + fadeOut(tween(220)),
+        enter =
+          expandVertically(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+              )
+          ) + fadeIn(tween(170, easing = FastOutSlowInEasing)),
+        exit =
+          shrinkVertically(
+            animationSpec =
+              spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium,
+              )
+          ) + fadeOut(tween(150, easing = FastOutSlowInEasing)),
         modifier = Modifier.fillMaxWidth().testTag("reader_top_navigation"),
       ) {
         Column(
@@ -609,6 +629,23 @@ private fun FullPostHtmlWebView(
     }
   var lastAppliedThemeSig by remember(post.id) { mutableStateOf("") }
   var lastAppliedTitle by remember(post.id) { mutableStateOf(displayTitle) }
+  var isContentVisible by remember(post.id) { mutableStateOf(false) }
+  var ownedWebView by remember(post.id) { mutableStateOf<WebView?>(null) }
+  val contentAlpha by
+    animateFloatAsState(
+      targetValue = if (isContentVisible) 1f else 0f,
+      animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+      label = "webview_content_alpha",
+    )
+
+  DisposableEffect(post.id) {
+    val appCtx = context.applicationContext
+    onDispose {
+      WebViewPool.releaseAndReplenish(ownedWebView, appCtx)
+      ownedWebView = null
+      onWebViewReady(null)
+    }
+  }
 
   Surface(
     shape = RoundedCornerShape(if (isTopNavVisible) 16.dp else 0.dp),
@@ -626,35 +663,12 @@ private fun FullPostHtmlWebView(
   ) {
     AndroidView(
       modifier =
-        if (isTopNavVisible) Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
-        else Modifier.fillMaxSize(),
+        (if (isTopNavVisible) Modifier.fillMaxSize().clip(RoundedCornerShape(16.dp))
+        else Modifier.fillMaxSize())
+          .graphicsLayer { alpha = contentAlpha },
       factory = { ctx ->
-        WebView(ctx).apply {
-          layoutParams =
-            ViewGroup.LayoutParams(
-              ViewGroup.LayoutParams.MATCH_PARENT,
-              ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-          setBackgroundColor(AndroidColor.TRANSPARENT)
-          isVerticalScrollBarEnabled = true
-          isHorizontalScrollBarEnabled = true
-          isScrollbarFadingEnabled = true
-          scrollBarStyle = View.SCROLLBARS_INSIDE_OVERLAY
-          isNestedScrollingEnabled = true
-          overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
-
-          settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            loadsImagesAutomatically = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            setSupportZoom(true)
-            builtInZoomControls = true
-            displayZoomControls = false
-          }
-
+        WebViewPool.acquire(ctx).apply {
+          removeJavascriptInterface("GyanBridge")
           addJavascriptInterface(
             object {
               @JavascriptInterface
@@ -703,8 +717,14 @@ private fun FullPostHtmlWebView(
                 return false
               }
 
+              override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                isContentVisible = true
+              }
+
               override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                isContentVisible = true
                 val themeJs =
                   "window.gpApplyTheme && window.gpApplyTheme($latestFontSizeSp, '$latestBgHex', '$latestTextHex', '$latestCardBgHex', '$latestBorderHex', $latestIsDark, $latestIsPaperMode);"
                 view?.evaluateJavascript(themeJs, null)
@@ -727,7 +747,10 @@ private fun FullPostHtmlWebView(
             "UTF-8",
             null,
           )
-        }.also { onWebViewReady(it) }
+        }.also {
+          ownedWebView = it
+          onWebViewReady(it)
+        }
       },
       update = { webView ->
         onWebViewReady(webView)

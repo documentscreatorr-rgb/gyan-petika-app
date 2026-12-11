@@ -1,8 +1,12 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,6 +64,7 @@ import com.example.ui.MainUiState
 import com.example.ui.components.GyanBrandHeader
 import com.example.ui.components.SearchTriggerCard
 import com.example.ui.components.StudyPostRowCard
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.BadgeGreen
 import com.example.ui.theme.BadgePurple
 import com.example.ui.theme.LocalGyanExtendedColors
@@ -121,21 +126,36 @@ fun HomeScreen(
       ) {
         items(BundledContent.classFilterPills, key = { it }, contentType = { "filter_pill" }) { pill ->
           val selected = uiState.selectedClassFilter == pill
+          val pillInteraction = remember { MutableInteractionSource() }
+          val containerColor by
+            animateColorAsState(
+              targetValue = if (selected) PrimaryNavy else MaterialTheme.colorScheme.surface,
+              animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+              label = "pill_bg",
+            )
+          val textColor by
+            animateColorAsState(
+              targetValue = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+              animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing),
+              label = "pill_fg",
+            )
           Surface(
             onClick = { onSelectClassPill(pill) },
+            interactionSource = pillInteraction,
             shape = RoundedCornerShape(999.dp),
-            color =
-              if (selected) PrimaryNavy
-              else MaterialTheme.colorScheme.surface,
+            color = containerColor,
             border =
               if (selected) null
               else BorderStroke(1.dp, extended.border),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("class_pill_$pill"),
+            modifier =
+              Modifier.minimumInteractiveComponentSize()
+                .smoothPressScale(pillInteraction, pressedScale = 0.95f)
+                .testTag("class_pill_$pill"),
           ) {
             Text(
               text = pill,
               style = MaterialTheme.typography.labelLarge,
-              color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
+              color = textColor,
               modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             )
           }
@@ -409,12 +429,15 @@ private fun HomeNoticeSection(
       } else {
         Column(modifier = Modifier.fillMaxWidth()) {
           recentNotices.forEachIndexed { index, notice ->
+            val noticeInteraction = remember { MutableInteractionSource() }
             Surface(
               onClick = { onOpenNotice(notice) },
+              interactionSource = noticeInteraction,
               color = Color.Transparent,
               modifier =
                 Modifier.fillMaxWidth()
                   .minimumInteractiveComponentSize()
+                  .smoothPressScale(noticeInteraction, pressedScale = 0.985f)
                   .testTag("home_notice_item_$index"),
             ) {
               Row(
@@ -476,12 +499,17 @@ private fun HomeNoticeSection(
       modifier = Modifier.fillMaxWidth(),
       horizontalArrangement = Arrangement.End,
     ) {
+      val viewAllInteraction = remember { MutableInteractionSource() }
       Surface(
         onClick = onViewAllClick,
+        interactionSource = viewAllInteraction,
         shape = RoundedCornerShape(999.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, extended.border),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("notice_view_all_button"),
+        modifier =
+          Modifier.minimumInteractiveComponentSize()
+            .smoothPressScale(viewAllInteraction, pressedScale = 0.95f)
+            .testTag("notice_view_all_button"),
       ) {
         Row(
           modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -539,12 +567,17 @@ private fun ClassGridCard(
   modifier: Modifier = Modifier,
 ) {
   val extended = LocalGyanExtendedColors.current
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     onClick = onClick,
+    interactionSource = interactionSource,
     shape = RoundedCornerShape(18.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier = modifier.testTag("explore_${info.id}"),
+    modifier =
+      modifier
+        .smoothPressScale(interactionSource, pressedScale = 0.965f)
+        .testTag("explore_${info.id}"),
   ) {
     Column(modifier = Modifier.padding(14.dp)) {
       Surface(

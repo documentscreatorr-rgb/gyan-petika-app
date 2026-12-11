@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -150,51 +151,53 @@ fun GyanPetikaTheme(
     }
 
   val extended =
-    GyanExtendedColors(
-      isDark = isDark,
-      isPaperMode = eyeComfortPaperMode,
-      border = if (isDark) BorderDark else if (eyeComfortPaperMode) PaperBorder else BorderLight,
-      cardSubtle =
-        if (isDark) SurfaceSubtleDark
-        else if (eyeComfortPaperMode) PaperSurface else SurfaceSubtleLight,
-      readerBackground =
-        when {
-          eyeComfortPaperMode && !isDark -> PaperBackground
-          eyeComfortPaperMode && isDark -> Color(0xFF201B16)
-          isDark -> BackgroundDark
-          else -> BackgroundLight
-        },
-      readerSurface =
-        when {
-          eyeComfortPaperMode && !isDark -> PaperSurface
-          eyeComfortPaperMode && isDark -> Color(0xFF2A231C)
-          isDark -> SurfaceDark
-          else -> SurfaceWhite
-        },
-      readerBorder =
-        when {
-          eyeComfortPaperMode && !isDark -> PaperBorder
-          eyeComfortPaperMode && isDark -> Color(0xFF3F352B)
-          isDark -> BorderDark
-          else -> BorderLight
-        },
-      readerTextPrimary =
-        when {
-          eyeComfortPaperMode && !isDark -> PaperTextPrimary
-          eyeComfortPaperMode && isDark -> Color(0xFFF3EAE0)
-          isDark -> TextPrimaryDark
-          else -> TextPrimaryLight
-        },
-      readerTextSecondary =
-        when {
-          eyeComfortPaperMode && !isDark -> PaperTextSecondary
-          eyeComfortPaperMode && isDark -> Color(0xFFB8A999)
-          isDark -> TextSecondaryDark
-          else -> TextSecondaryLight
-        },
-      mcqQuestion = if (isDark) Color(0xFFFF6B6B) else McqQuestionRed,
-      mcqAnswer = if (isDark) Color(0xFF66BB6A) else McqAnswerGreen,
-    )
+    remember(isDark, eyeComfortPaperMode) {
+      GyanExtendedColors(
+        isDark = isDark,
+        isPaperMode = eyeComfortPaperMode,
+        border = if (isDark) BorderDark else if (eyeComfortPaperMode) PaperBorder else BorderLight,
+        cardSubtle =
+          if (isDark) SurfaceSubtleDark
+          else if (eyeComfortPaperMode) PaperSurface else SurfaceSubtleLight,
+        readerBackground =
+          when {
+            eyeComfortPaperMode && !isDark -> PaperBackground
+            eyeComfortPaperMode && isDark -> Color(0xFF201B16)
+            isDark -> BackgroundDark
+            else -> BackgroundLight
+          },
+        readerSurface =
+          when {
+            eyeComfortPaperMode && !isDark -> PaperSurface
+            eyeComfortPaperMode && isDark -> Color(0xFF2A231C)
+            isDark -> SurfaceDark
+            else -> SurfaceWhite
+          },
+        readerBorder =
+          when {
+            eyeComfortPaperMode && !isDark -> PaperBorder
+            eyeComfortPaperMode && isDark -> Color(0xFF3F352B)
+            isDark -> BorderDark
+            else -> BorderLight
+          },
+        readerTextPrimary =
+          when {
+            eyeComfortPaperMode && !isDark -> PaperTextPrimary
+            eyeComfortPaperMode && isDark -> Color(0xFFF3EAE0)
+            isDark -> TextPrimaryDark
+            else -> TextPrimaryLight
+          },
+        readerTextSecondary =
+          when {
+            eyeComfortPaperMode && !isDark -> PaperTextSecondary
+            eyeComfortPaperMode && isDark -> Color(0xFFB8A999)
+            isDark -> TextSecondaryDark
+            else -> TextSecondaryLight
+          },
+        mcqQuestion = if (isDark) Color(0xFFFF6B6B) else McqQuestionRed,
+        mcqAnswer = if (isDark) Color(0xFF66BB6A) else McqAnswerGreen,
+      )
+    }
 
   CompositionLocalProvider(LocalGyanExtendedColors provides extended) {
     MaterialTheme(

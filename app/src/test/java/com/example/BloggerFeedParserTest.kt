@@ -65,6 +65,7 @@ class BloggerFeedParserTest {
       """
       {
         "feed": {
+          "updated": {"${'$'}t": "2026-11-13T09:45:00.000Z"},
           "openSearch${'$'}totalResults": {"${'$'}t": "42"},
           "entry": [
             {
@@ -92,6 +93,7 @@ class BloggerFeedParserTest {
     val parsed = BloggerFeedParser.parseFeedWithMetadata(sampleJson)
     assertEquals(42, parsed.totalResults)
     assertEquals(101, parsed.nextPageStartIndex)
+    assertEquals("2026-11-13T09:45:00.000Z", parsed.feedUpdated)
     assertEquals(1, parsed.posts.size)
     val post = parsed.posts.first()
     assertEquals("Current Affairs", post.classTag)

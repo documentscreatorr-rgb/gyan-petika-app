@@ -11,6 +11,7 @@ data class ParsedBloggerFeed(
   val posts: List<StudyPost>,
   val totalResults: Int,
   val nextPageStartIndex: Int? = null,
+  val feedUpdated: String = "",
 )
 
 object SubjectMatcher {
@@ -485,9 +486,10 @@ object BloggerFeedParser {
 
   fun parseFeedWithMetadata(rawJson: String): ParsedBloggerFeed {
     val root = JSONObject(rawJson)
-    val feed = root.optJSONObject("feed") ?: return ParsedBloggerFeed(emptyList(), 0, null)
+    val feed = root.optJSONObject("feed") ?: return ParsedBloggerFeed(emptyList(), 0, null, "")
     val totalResults =
       feed.optJSONObject("openSearch\$totalResults")?.optString("\$t")?.toIntOrNull() ?: 0
+    val feedUpdated = feed.optJSONObject("updated")?.optString("\$t").orEmpty().trim()
     var nextStartIndex: Int? = null
     val feedLinks = feed.optJSONArray("link")
     if (feedLinks != null) {
@@ -500,7 +502,9 @@ object BloggerFeedParser {
         }
       }
     }
-    val entries = feed.optJSONArray("entry") ?: return ParsedBloggerFeed(emptyList(), totalResults, nextStartIndex)
+    val entries =
+      feed.optJSONArray("entry")
+        ?: return ParsedBloggerFeed(emptyList(), totalResults, nextStartIndex, feedUpdated)
 
     val posts = ArrayList<StudyPost>(entries.length())
     for (i in 0 until entries.length()) {
@@ -514,6 +518,7 @@ object BloggerFeedParser {
       posts = posts,
       totalResults = totalResults.coerceAtLeast(posts.size),
       nextPageStartIndex = nextStartIndex,
+      feedUpdated = feedUpdated,
     )
   }
 

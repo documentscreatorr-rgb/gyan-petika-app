@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import com.example.data.StudyPost
 import com.example.data.SubjectMatcher
 import com.example.ui.components.StudyPostRowCard
 import com.example.ui.components.SubScreenHeader
+import com.example.ui.components.smoothPressScale
 import com.example.ui.theme.AccentGold
 import com.example.ui.theme.LocalGyanExtendedColors
 import com.example.ui.theme.PrimaryNavy
@@ -64,6 +66,12 @@ fun SubjectDetailScreen(
   modifier: Modifier = Modifier,
 ) {
   val listState = rememberLazyListState()
+  val categoryCounts =
+    remember(allSubjectPosts) {
+      BundledContent.studyMaterialCategories.associate { cat ->
+        cat.id to allSubjectPosts.count { SubjectMatcher.postMatchesCategory(it, cat.title) }
+      }
+    }
   LazyColumn(
     state = listState,
     modifier = modifier.fillMaxSize(),
@@ -80,11 +88,17 @@ fun SubjectDetailScreen(
     }
 
     item(key = "all_posts", contentType = "all_posts_banner") {
+      val allPostsInteraction = remember { MutableInteractionSource() }
       Surface(
         onClick = { onOpenCategory("All Posts") },
+        interactionSource = allPostsInteraction,
         shape = RoundedCornerShape(18.dp),
         color = PrimaryNavy,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).testTag("all_posts_card"),
+        modifier =
+          Modifier.fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .smoothPressScale(allPostsInteraction, pressedScale = 0.975f)
+            .testTag("all_posts_card"),
       ) {
         Row(
           modifier = Modifier.padding(18.dp),
@@ -153,13 +167,9 @@ fun SubjectDetailScreen(
       key = { it.id },
       contentType = { "category_row" },
     ) { category ->
-      val count =
-        remember(allSubjectPosts, category.title) {
-          allSubjectPosts.count { SubjectMatcher.postMatchesCategory(it, category.title) }
-        }
       CategoryRowCard(
         category = category,
-        count = count,
+        count = categoryCounts[category.id] ?: 0,
         onClick = { onOpenCategory(category.title) },
         modifier = Modifier.padding(horizontal = 16.dp),
       )
@@ -267,12 +277,18 @@ private fun CategoryRowCard(
   modifier: Modifier = Modifier,
 ) {
   val extended = LocalGyanExtendedColors.current
+  val interactionSource = remember { MutableInteractionSource() }
   Surface(
     onClick = onClick,
+    interactionSource = interactionSource,
     shape = RoundedCornerShape(16.dp),
     color = MaterialTheme.colorScheme.surface,
     border = BorderStroke(1.dp, extended.border),
-    modifier = modifier.fillMaxWidth().testTag("category_row_${category.id}"),
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .smoothPressScale(interactionSource, pressedScale = 0.98f)
+        .testTag("category_row_${category.id}"),
   ) {
     Row(
       modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
