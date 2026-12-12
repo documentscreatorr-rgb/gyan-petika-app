@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Exact 1:1 closed Gyan Petika chest geometry matching GyanPetikaChestAnimation.kt (288dp viewport) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+
+    <!-- Ground shadow -->
+    <path
+        android:fillColor="#5C000000"
+        android:pathData="M75,197 A69,8 0 1,0 213,197 A69,8 0 1,0 75,197 Z" />
+
+    <!-- Dome Lid Body (left=80, top=110, right=208, bottom=144, r=18) -->
+    <path
+        android:fillColor="#133D6E"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.6"
+        android:pathData="M98,110 L190,110 Q208,110 208,128 L208,144 L80,144 L80,128 Q80,110 98,110 Z" />
+
+    <!-- Lid Left & Right Gold Straps -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M104,112 L113,112 L113,144 L104,144 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M175,112 L184,112 L184,144 L175,144 Z" />
+
+    <!-- Lower Chest Body (left=78, top=144, right=210, bottom=196, r=12) -->
+    <path
+        android:fillColor="#0F345B"
+        android:strokeColor="#F59E0B"
+        android:strokeWidth="2.8"
+        android:pathData="M78,144 L210,144 L210,184 Q210,196 198,196 L90,196 Q78,196 78,184 Z" />
+
+    <!-- Base Left & Right Gold Straps -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M104,145 L113,145 L113,195 L104,195 Z" />
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M175,145 L184,145 L184,195 L175,195 Z" />
+
+    <!-- Strap Rivets -->
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M108.5,157 A1.8,1.8 0 1,0 108.5,160.6 A1.8,1.8 0 1,0 108.5,157 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M108.5,180 A1.8,1.8 0 1,0 108.5,183.6 A1.8,1.8 0 1,0 108.5,180 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M179.5,157 A1.8,1.8 0 1,0 179.5,160.6 A1.8,1.8 0 1,0 179.5,157 Z" />
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M179.5,180 A1.8,1.8 0 1,0 179.5,183.6 A1.8,1.8 0 1,0 179.5,180 Z" />
+
+    <!-- Horizontal Gold Seam Trim -->
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M79,141 L209,141 Q212,141 212,144 Q212,147 209,147 L79,147 Q76,147 76,144 Q76,141 79,141 Z" />
+
+    <!-- Upper Brass Clasp / Hasp -->
+    <path
+        android:fillColor="#FDE68A"
+        android:pathData="M139,134 L149,134 Q154,134 154,139 L154,145 Q154,148 149,148 L139,148 Q134,148 134,145 L134,139 Q134,134 139,134 Z" />
+
+    <!-- Center Brass Plate -->
+    <path
+        android:fillColor="#F59E0B"
+        android:strokeColor="#78350F"
+        android:strokeWidth="1.5"
+        android:pathData="M136,141 L152,141 Q160,141 160,149 L160,165 Q160,173 152,173 L136,173 Q128,173 128,165 L128,149 Q128,141 136,141 Z" />
+
+    <!-- Center Emblem Cutout -->
+    <path
+        android:fillColor="#14100C"
+        android:pathData="M144,152.5 A4.2,4.2 0 1,0 144,160.9 A4.2,4.2 0 1,0 144,152.5 Z" />
+    <path
+        android:fillColor="#14100C"
+        android:pathData="M141.8,157 L146.2,157 L146.2,166 Q146.2,167 145.2,167 L142.8,167 Q141.8,167 141.8,166 Z" />
+</vector>

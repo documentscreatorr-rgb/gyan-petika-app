@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material3.Icon
@@ -40,12 +39,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -84,12 +79,11 @@ private fun easeOutBackSubtle(t: Float): Float {
 }
 
 /**
- * Full-screen animated Gyan Petika ("Box of Knowledge") chest + Golden Key sequence:
- * - OPENING: On app launch, the golden key slides into the keyhole, turns clockwise to release the
- *   brass clasp, and the Petika lid swings open with golden radiance & knowledge sparkles before
- *   revealing the Home screen.
- * - LOCKING: When closing the app, the open Petika smoothly shuts, the clasp drops, and the golden
- *   key turns counter-clockwise to lock the chest before exiting.
+ * Full-screen animated Gyan Petika ("Box of Knowledge") chest sequence:
+ * - OPENING: On app launch, the brass clasp releases and the Petika lid smoothly swings open with
+ *   golden radiance & rising knowledge sparkles before revealing the Home screen.
+ * - LOCKING: When closing the app, the open Petika smoothly shuts and the brass clasp closes before
+ *   exiting.
  */
 @Composable
 fun GyanPetikaChestOverlay(
@@ -100,7 +94,7 @@ fun GyanPetikaChestOverlay(
   val progress = remember(mode) { Animatable(0f) }
 
   LaunchedEffect(mode) {
-    val totalDurationMs = if (mode == PetikaAnimationMode.OPENING) 1450 else 1250
+    val totalDurationMs = if (mode == PetikaAnimationMode.OPENING) 920 else 880
     progress.animateTo(
       targetValue = 1f,
       animationSpec = tween(durationMillis = totalDurationMs, easing = LinearEasing),
@@ -114,68 +108,45 @@ fun GyanPetikaChestOverlay(
   val chestScale: Float
   val lidOpen: Float
   val latchReleased: Float
-  val keyAlpha: Float
-  val keySlideIn: Float
-  val keyTurnDeg: Float
-  val lockRingPulse: Float
-  val isUnlockedState: Boolean
+  val claspPulse: Float
+  val backdropGlow: Float
+  val labelAlpha: Float
+  val isOpenState: Boolean
 
   if (mode == PetikaAnimationMode.OPENING) {
-    val fadeOutFrac = phaseFraction(p, 0.83f, 1.00f)
+    val fadeOutFrac = phaseFraction(p, 0.78f, 1.00f)
     val smoothFadeOut = FastOutSlowInEasing.transform(fadeOutFrac)
     overlayAlpha = 1f - smoothFadeOut
-    chestScale =
-      lerp(0.94f, 1.0f, easeInOutSmooth(phaseFraction(p, 0f, 0.25f))) + 0.08f * smoothFadeOut
+    // Start at exact 1.0f scale matching the OS splash chest 1:1 with zero initial pause
+    chestScale = 1.0f + 0.08f * smoothFadeOut
 
-    val insert = easeInOutSmooth(phaseFraction(p, 0.02f, 0.26f))
-    val turn = easeInOutSmooth(phaseFraction(p, 0.26f, 0.48f))
-    val retract = easeInOutSmooth(phaseFraction(p, 0.50f, 0.68f))
-    val openArc = FastOutSlowInEasing.transform(phaseFraction(p, 0.50f, 0.86f))
-
-    keyAlpha =
-      when {
-        p < 0.10f -> phaseFraction(p, 0f, 0.10f)
-        p > 0.54f -> 1f - phaseFraction(p, 0.54f, 0.70f)
-        else -> 1f
-      }
-    keySlideIn = insert - retract * 0.65f
-    keyTurnDeg = 90f * turn
-    latchReleased = easeOutBackSubtle(phaseFraction(p, 0.42f, 0.60f))
-    lidOpen = openArc
-    lockRingPulse = sin(phaseFraction(p, 0.42f, 0.66f) * PI).toFloat().coerceIn(0f, 1f)
-    isUnlockedState = p >= 0.46f
+    latchReleased = easeOutBackSubtle(phaseFraction(p, 0.00f, 0.22f))
+    lidOpen = FastOutSlowInEasing.transform(phaseFraction(p, 0.04f, 0.72f))
+    claspPulse = sin(phaseFraction(p, 0.02f, 0.34f) * PI).toFloat().coerceIn(0f, 1f)
+    backdropGlow = easeInOutSmooth(phaseFraction(p, 0.00f, 0.35f))
+    labelAlpha = easeInOutSmooth(phaseFraction(p, 0.04f, 0.24f))
+    isOpenState = p >= 0.20f
   } else {
-    val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.18f))
-    val fadeOutFrac = easeInOutSmooth(phaseFraction(p, 0.86f, 1.00f))
+    val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.16f))
+    val fadeOutFrac = easeInOutSmooth(phaseFraction(p, 0.84f, 1.00f))
     overlayAlpha = fadeInFrac * (1f - fadeOutFrac)
-    chestScale = lerp(0.93f, 1.0f, fadeInFrac) - 0.04f * fadeOutFrac
+    chestScale = lerp(0.95f, 1.0f, fadeInFrac) - 0.04f * fadeOutFrac
 
-    val lidShutFrac = easeInOutSmooth(phaseFraction(p, 0.14f, 0.44f))
-    val insert = easeInOutSmooth(phaseFraction(p, 0.38f, 0.58f))
-    val lockTurn = easeInOutSmooth(phaseFraction(p, 0.58f, 0.80f))
-    val retract = easeInOutSmooth(phaseFraction(p, 0.80f, 0.94f))
-
+    val lidShutFrac = easeInOutSmooth(phaseFraction(p, 0.14f, 0.68f))
     lidOpen = 1f - lidShutFrac
-    latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.36f, 0.48f))
-    keyAlpha =
-      when {
-        p < 0.36f -> 0f
-        p < 0.46f -> phaseFraction(p, 0.36f, 0.46f)
-        p > 0.84f -> 1f - phaseFraction(p, 0.84f, 0.96f)
-        else -> 1f
-      }
-    keySlideIn = insert - retract * 0.55f
-    keyTurnDeg = -90f * lockTurn
-    lockRingPulse = sin(phaseFraction(p, 0.72f, 0.92f) * PI).toFloat().coerceIn(0f, 1f)
-    isUnlockedState = p < 0.72f
+    latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.56f, 0.76f))
+    claspPulse = sin(phaseFraction(p, 0.66f, 0.88f) * PI).toFloat().coerceIn(0f, 1f)
+    backdropGlow = 1f
+    labelAlpha = 1f
+    isOpenState = p < 0.64f
   }
 
   val statusText =
     when (mode) {
       PetikaAnimationMode.OPENING ->
-        if (isUnlockedState) "Knowledge Box Unlocked" else "Unlocking with the Key…"
+        if (isOpenState) "Gyan Petika Opened" else "Opening Gyan Petika…"
       PetikaAnimationMode.LOCKING ->
-        if (isUnlockedState) "Locking Gyan Petika…" else "Locked with the Key"
+        if (isOpenState) "Closing Gyan Petika…" else "Gyan Petika Closed"
     }
 
   val blockerInteraction = remember { MutableInteractionSource() }
@@ -185,16 +156,7 @@ fun GyanPetikaChestOverlay(
       modifier
         .fillMaxSize()
         .graphicsLayer { alpha = overlayAlpha.coerceIn(0f, 1f) }
-        .background(
-          Brush.radialGradient(
-            colors =
-              listOf(
-                Color(0xFF173D6C),
-                PrimaryNavyDark,
-                Color(0xFF050F1D),
-              ),
-          )
-        )
+        .background(PrimaryNavyDark)
         .clickable(
           interactionSource = blockerInteraction,
           indication = null,
@@ -206,131 +168,154 @@ fun GyanPetikaChestOverlay(
         ),
     contentAlignment = Alignment.Center,
   ) {
+    // Radial vignette blooms smoothly from the exact solid #0B2545 launch color
+    Box(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .graphicsLayer { alpha = backdropGlow }
+          .background(
+            Brush.radialGradient(
+              colors =
+                listOf(
+                  Color(0xFF173D6C),
+                  PrimaryNavyDark,
+                  Color(0xFF050F1D),
+                ),
+            )
+          ),
+    )
+
+    // Symmetric top/bottom weights pin the 288dp Canvas to exact physical screen center,
+    // matching Android 12+ SplashScreenView coordinates pixel-for-pixel.
     Column(
       horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
       modifier =
-        Modifier.padding(horizontal = 24.dp).graphicsLayer {
+        Modifier.fillMaxSize().padding(horizontal = 24.dp).graphicsLayer {
           scaleX = chestScale
           scaleY = chestScale
         },
     ) {
+      Spacer(modifier = Modifier.weight(1f))
+
       Canvas(
-        modifier = Modifier.size(260.dp),
+        modifier = Modifier.size(288.dp),
       ) {
-        drawGyanPetikaAndKey(
+        drawGyanPetikaChest(
           lidOpen = lidOpen.coerceIn(0f, 1f),
           latchReleased = latchReleased.coerceIn(0f, 1.06f),
-          keyAlpha = keyAlpha.coerceIn(0f, 1f),
-          keySlideIn = keySlideIn,
-          keyTurnDeg = keyTurnDeg,
-          lockRingPulse = lockRingPulse,
-          isUnlocked = isUnlockedState,
+          claspPulse = claspPulse,
+          isOpen = isOpenState,
         )
       }
 
-      Spacer(modifier = Modifier.height(10.dp))
-
-      Text(
-        text = stringResource(R.string.brand_title),
-        style =
-          MaterialTheme.typography.headlineSmall.copy(
-            fontWeight = FontWeight.ExtraBold,
-            letterSpacing = 2.sp,
-          ),
-        color = Color.White,
-      )
-
-      Spacer(modifier = Modifier.height(4.dp))
-
-      Text(
-        text = stringResource(R.string.brand_tagline),
-        style = MaterialTheme.typography.bodySmall,
-        color = Color(0xFFBFDBFE).copy(alpha = 0.85f),
-      )
-
-      Spacer(modifier = Modifier.height(16.dp))
-
-      Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = AccentGold.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, AccentGold.copy(alpha = 0.45f)),
+      Column(
+        modifier =
+          Modifier
+            .weight(1f)
+            .graphicsLayer { alpha = labelAlpha },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Top,
       ) {
-        Row(
-          modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-          verticalAlignment = Alignment.CenterVertically,
+        Text(
+          text = stringResource(R.string.brand_title),
+          style =
+            MaterialTheme.typography.headlineSmall.copy(
+              fontWeight = FontWeight.ExtraBold,
+              letterSpacing = 2.sp,
+            ),
+          color = Color.White,
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+          text = stringResource(R.string.brand_tagline),
+          style = MaterialTheme.typography.bodySmall,
+          color = Color(0xFFBFDBFE).copy(alpha = 0.85f),
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Surface(
+          shape = RoundedCornerShape(999.dp),
+          color = AccentGold.copy(alpha = 0.16f),
+          border = BorderStroke(1.dp, AccentGold.copy(alpha = 0.45f)),
         ) {
-          Icon(
-            imageVector =
-              if (isUnlockedState && mode == PetikaAnimationMode.OPENING) Icons.Rounded.LockOpen
-              else if (!isUnlockedState && mode == PetikaAnimationMode.LOCKING) Icons.Rounded.Lock
-              else Icons.Rounded.Key,
-            contentDescription = null,
-            tint = Color(0xFFFDE68A),
-            modifier = Modifier.size(15.dp),
-          )
-          Spacer(modifier = Modifier.width(6.dp))
-          Text(
-            text = statusText,
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-            color = Color(0xFFFDE68A),
-          )
+          Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Icon(
+              imageVector = if (isOpenState) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+              contentDescription = null,
+              tint = Color(0xFFFDE68A),
+              modifier = Modifier.size(15.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+              text = statusText,
+              style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+              color = Color(0xFFFDE68A),
+            )
+          }
         }
       }
     }
   }
 }
 
-private fun DrawScope.drawGyanPetikaAndKey(
+private fun DrawScope.drawGyanPetikaChest(
   lidOpen: Float,
   latchReleased: Float,
-  keyAlpha: Float,
-  keySlideIn: Float,
-  keyTurnDeg: Float,
-  lockRingPulse: Float,
-  isUnlocked: Boolean,
+  claspPulse: Float,
+  isOpen: Boolean,
 ) {
+  // Proportions match ic_petika_splash_chest.xml (288x288 viewport) 1:1
+  val unit = size.width / 288f
   val cx = size.width * 0.5f
-  val cy = size.height * 0.56f
-  val chestW = size.width * 0.64f
-  val baseH = size.height * 0.25f
-  val lidH = size.height * 0.16f
+  val seamY = size.height * 0.5f
+  val chestW = 132f * unit
+  val baseH = 52f * unit
+  val lidH = 34f * unit
 
   val baseLeft = cx - chestW * 0.5f
   val baseRight = cx + chestW * 0.5f
-  val seamY = cy
   val baseBottom = seamY + baseH
 
   val goldLight = Color(0xFFFDE68A)
   val goldMid = Color(0xFFF59E0B)
   val goldDeep = Color(0xFFB45309)
 
-  // 1. Ambient aura & ground shadow
-  drawCircle(
-    brush =
-      Brush.radialGradient(
-        colors =
-          listOf(
-            goldMid.copy(alpha = 0.20f + 0.28f * lidOpen),
-            Color.Transparent,
-          ),
-        center = Offset(cx, seamY - lidH * 0.2f),
-        radius = (chestW * (0.72f + 0.28f * lidOpen)).coerceAtLeast(1f),
-      ),
-    radius = (chestW * (0.72f + 0.28f * lidOpen)).coerceAtLeast(1f),
-    center = Offset(cx, seamY - lidH * 0.2f),
-  )
+  // 1. Ambient aura (blooms as lid opens) & ground shadow
+  if (lidOpen > 0.01f) {
+    val auraRadius = (chestW * (0.72f + 0.34f * lidOpen)).coerceAtLeast(1f)
+    drawCircle(
+      brush =
+        Brush.radialGradient(
+          colors =
+            listOf(
+              goldMid.copy(alpha = 0.36f * lidOpen),
+              Color.Transparent,
+            ),
+          center = Offset(cx, seamY - lidH * 0.25f),
+          radius = auraRadius,
+        ),
+      radius = auraRadius,
+      center = Offset(cx, seamY - lidH * 0.25f),
+    )
+  }
 
   drawOval(
     color = Color.Black.copy(alpha = 0.36f),
-    topLeft = Offset(cx - chestW * 0.52f, baseBottom - 6.dp.toPx()),
-    size = Size(chestW * 1.04f, 18.dp.toPx()),
+    topLeft = Offset(cx - 69f * unit, seamY + 45f * unit),
+    size = Size(138f * unit, 16f * unit),
   )
 
   // 2. Inner golden radiance & rising knowledge particles when lid opens
   if (lidOpen > 0.02f) {
-    val beamSpread = chestW * (0.58f + 0.35f * lidOpen)
-    val beamTop = seamY - size.height * (0.38f * lidOpen)
+    val beamSpread = chestW * (0.62f + 0.40f * lidOpen)
+    val beamTop = seamY - 108f * unit * lidOpen
     val beamPath =
       Path().apply {
         moveTo(baseLeft + chestW * 0.10f, seamY)
@@ -346,8 +331,8 @@ private fun DrawScope.drawGyanPetikaAndKey(
           colors =
             listOf(
               Color.Transparent,
-              goldLight.copy(alpha = 0.34f * lidOpen),
-              goldMid.copy(alpha = 0.52f * lidOpen),
+              goldLight.copy(alpha = 0.36f * lidOpen),
+              goldMid.copy(alpha = 0.54f * lidOpen),
             ),
           startY = beamTop,
           endY = seamY,
@@ -356,23 +341,23 @@ private fun DrawScope.drawGyanPetikaAndKey(
 
     val sparkleOffsets =
       listOf(
-        Triple(-0.18f, 0.28f, 4.2f),
-        Triple(0.16f, 0.34f, 3.6f),
-        Triple(0.00f, 0.42f, 5.0f),
-        Triple(-0.08f, 0.22f, 3.0f),
-        Triple(0.24f, 0.24f, 3.2f),
+        Triple(-0.20f, 0.28f, 4.0f),
+        Triple(0.18f, 0.34f, 3.4f),
+        Triple(0.00f, 0.42f, 4.8f),
+        Triple(-0.09f, 0.22f, 2.8f),
+        Triple(0.26f, 0.24f, 3.0f),
       )
-    sparkleOffsets.forEach { (xFrac, riseFrac, radiusDp) ->
+    sparkleOffsets.forEach { (xFrac, riseFrac, radiusUnits) ->
       val sx = cx + chestW * xFrac
       val sy = seamY - size.height * riseFrac * lidOpen
-      val r = radiusDp.dp.toPx() * lidOpen
+      val r = radiusUnits * unit * lidOpen
       drawCircle(
-        color = goldLight.copy(alpha = 0.85f * lidOpen),
+        color = goldLight.copy(alpha = 0.88f * lidOpen),
         radius = r,
         center = Offset(sx, sy),
       )
       drawCircle(
-        color = Color.White.copy(alpha = 0.9f * lidOpen),
+        color = Color.White.copy(alpha = 0.92f * lidOpen),
         radius = r * 0.45f,
         center = Offset(sx, sy),
       )
@@ -380,57 +365,57 @@ private fun DrawScope.drawGyanPetikaAndKey(
 
     drawRoundRect(
       color = Color(0xFF1F1206),
-      topLeft = Offset(baseLeft + 5.dp.toPx(), seamY - 12.dp.toPx() * lidOpen),
-      size = Size((chestW - 10.dp.toPx()).coerceAtLeast(1f), (18.dp.toPx() * lidOpen).coerceAtLeast(1f)),
-      cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+      topLeft = Offset(baseLeft + 4f * unit, seamY - 10f * unit * lidOpen),
+      size = Size((chestW - 8f * unit).coerceAtLeast(1f), (15f * unit * lidOpen).coerceAtLeast(1f)),
+      cornerRadius = CornerRadius(5f * unit, 5f * unit),
     )
     drawRoundRect(
       brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldDeep)),
-      topLeft = Offset(baseLeft + 2.dp.toPx(), seamY - 5.dp.toPx()),
-      size = Size((chestW - 4.dp.toPx()).coerceAtLeast(1f), 7.dp.toPx()),
-      cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+      topLeft = Offset(baseLeft + 2f * unit, seamY - 4f * unit),
+      size = Size((chestW - 4f * unit).coerceAtLeast(1f), 6f * unit),
+      cornerRadius = CornerRadius(3f * unit, 3f * unit),
     )
   }
 
   // 3. Petika Lid (hinged backward when lidOpen increases)
-  val lidOffsetY = -lidH * 0.78f * lidOpen
+  val lidOffsetY = -lidH * 0.86f * lidOpen
   val lidScaleY = lerp(1f, 0.62f, lidOpen)
   val lidBottomY = seamY + lidOffsetY
   val lidTopY = lidBottomY - lidH * lidScaleY
   val domeTopRect =
     Rect(
-      left = baseLeft + 2.dp.toPx(),
+      left = baseLeft + 2f * unit,
       top = lidTopY,
-      right = baseRight - 2.dp.toPx(),
+      right = baseRight - 2f * unit,
       bottom = lidBottomY,
     )
 
   drawRoundRect(
     brush =
       Brush.verticalGradient(
-        colors = listOf(Color(0xFF214D82), PrimaryNavy, PrimaryNavyDark),
+        colors = listOf(Color(0xFF1E497A), Color(0xFF133D6E), PrimaryNavy),
         startY = domeTopRect.top,
         endY = domeTopRect.bottom,
       ),
     topLeft = Offset(domeTopRect.left, domeTopRect.top),
     size = Size(domeTopRect.width.coerceAtLeast(1f), domeTopRect.height.coerceAtLeast(1f)),
-    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+    cornerRadius = CornerRadius(18f * unit, 18f * unit),
   )
   drawRoundRect(
     brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldMid, goldDeep)),
     topLeft = Offset(domeTopRect.left, domeTopRect.top),
     size = Size(domeTopRect.width.coerceAtLeast(1f), domeTopRect.height.coerceAtLeast(1f)),
-    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
-    style = Stroke(width = 2.6.dp.toPx()),
+    cornerRadius = CornerRadius(18f * unit, 18f * unit),
+    style = Stroke(width = 2.6f * unit),
   )
 
-  val strapW = 10.dp.toPx()
-  listOf(baseLeft + chestW * 0.20f, baseRight - chestW * 0.20f - strapW).forEach { sx ->
+  val strapW = 9f * unit
+  listOf(104f * unit, 175f * unit).forEach { sx ->
     drawRoundRect(
       brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldMid)),
-      topLeft = Offset(sx, domeTopRect.top + 2.dp.toPx()),
-      size = Size(strapW, (domeTopRect.height - 2.dp.toPx()).coerceAtLeast(1f)),
-      cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+      topLeft = Offset(sx, domeTopRect.top + 2f * unit),
+      size = Size(strapW, (domeTopRect.height - 2f * unit).coerceAtLeast(1f)),
+      cornerRadius = CornerRadius(2.5f * unit, 2.5f * unit),
     )
   }
 
@@ -438,187 +423,100 @@ private fun DrawScope.drawGyanPetikaAndKey(
   drawRoundRect(
     brush =
       Brush.verticalGradient(
-        colors = listOf(Color(0xFF163861), PrimaryNavy, PrimaryNavyDark),
+        colors = listOf(Color(0xFF153860), PrimaryNavy, PrimaryNavyDark),
         startY = seamY,
         endY = baseBottom,
       ),
     topLeft = Offset(baseLeft, seamY),
     size = Size(chestW, baseH),
-    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+    cornerRadius = CornerRadius(12f * unit, 12f * unit),
   )
   drawRoundRect(
     brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldMid, goldDeep)),
     topLeft = Offset(baseLeft, seamY),
     size = Size(chestW, baseH),
-    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
-    style = Stroke(width = 2.8.dp.toPx()),
+    cornerRadius = CornerRadius(12f * unit, 12f * unit),
+    style = Stroke(width = 2.8f * unit),
   )
 
-  listOf(baseLeft + chestW * 0.20f, baseRight - chestW * 0.20f - strapW).forEach { sx ->
+  listOf(104f * unit, 175f * unit).forEach { sx ->
     drawRoundRect(
       brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldMid)),
-      topLeft = Offset(sx, seamY + 1.dp.toPx()),
-      size = Size(strapW, (baseH - 2.dp.toPx()).coerceAtLeast(1f)),
-      cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+      topLeft = Offset(sx, seamY + 1f * unit),
+      size = Size(strapW, (baseH - 2f * unit).coerceAtLeast(1f)),
+      cornerRadius = CornerRadius(2.5f * unit, 2.5f * unit),
     )
-    drawCircle(color = goldLight, radius = 2.dp.toPx(), center = Offset(sx + strapW * 0.5f, seamY + baseH * 0.28f))
-    drawCircle(color = goldLight, radius = 2.dp.toPx(), center = Offset(sx + strapW * 0.5f, seamY + baseH * 0.72f))
+    drawCircle(color = goldLight, radius = 1.8f * unit, center = Offset(sx + strapW * 0.5f, seamY + 15f * unit))
+    drawCircle(color = goldLight, radius = 1.8f * unit, center = Offset(sx + strapW * 0.5f, seamY + 38f * unit))
   }
 
   drawRoundRect(
     brush = Brush.horizontalGradient(listOf(goldDeep, goldLight, goldMid, goldDeep)),
-    topLeft = Offset(baseLeft - 2.dp.toPx(), seamY - 3.dp.toPx()),
-    size = Size(chestW + 4.dp.toPx(), 7.dp.toPx()),
-    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+    topLeft = Offset(baseLeft - 2f * unit, seamY - 3f * unit),
+    size = Size(chestW + 4f * unit, 6f * unit),
+    cornerRadius = CornerRadius(3f * unit, 3f * unit),
   )
 
-  // 5. Center Brass Lock Plate, Clasp & Keyhole
-  val lockCenter = Offset(cx, seamY + 12.dp.toPx())
-  val plateW = 34.dp.toPx()
-  val plateH = 40.dp.toPx()
+  // 5. Center Brass Clasp & Emblem Plate
+  val plateW = 32f * unit
+  val plateH = 32f * unit
+  val plateTop = seamY - 3f * unit
 
   // Upper brass clasp/hasp attached to the lid
-  val haspY = lockCenter.y - plateH * 0.52f - 7.dp.toPx() * latchReleased + lidOffsetY * 0.85f
+  val haspY = seamY - 10f * unit - 6f * unit * latchReleased + lidOffsetY * 0.85f
   drawRoundRect(
     brush = Brush.verticalGradient(listOf(goldLight, goldMid, goldDeep)),
-    topLeft = Offset(cx - 11.dp.toPx(), haspY),
-    size = Size(22.dp.toPx(), 16.dp.toPx()),
-    cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+    topLeft = Offset(cx - 10f * unit, haspY),
+    size = Size(20f * unit, 14f * unit),
+    cornerRadius = CornerRadius(5f * unit, 5f * unit),
   )
 
-  // Lock plate
+  // Center brass plate
   drawRoundRect(
     brush = Brush.verticalGradient(listOf(goldLight, goldMid, goldDeep)),
-    topLeft = Offset(lockCenter.x - plateW * 0.5f, lockCenter.y - plateH * 0.35f),
-    size = Size(plateW, plateH * 0.85f),
-    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
+    topLeft = Offset(cx - plateW * 0.5f, plateTop),
+    size = Size(plateW, plateH),
+    cornerRadius = CornerRadius(8f * unit, 8f * unit),
   )
   drawRoundRect(
     color = Color(0xFF78350F),
-    topLeft = Offset(lockCenter.x - plateW * 0.5f, lockCenter.y - plateH * 0.35f),
-    size = Size(plateW, plateH * 0.85f),
-    cornerRadius = CornerRadius(10.dp.toPx(), 10.dp.toPx()),
-    style = Stroke(width = 1.6.dp.toPx()),
+    topLeft = Offset(cx - plateW * 0.5f, plateTop),
+    size = Size(plateW, plateH),
+    cornerRadius = CornerRadius(8f * unit, 8f * unit),
+    style = Stroke(width = 1.5f * unit),
   )
 
-  val keyholeCenter = Offset(lockCenter.x, lockCenter.y + 3.dp.toPx())
+  val claspCenter = Offset(cx, seamY + 12.7f * unit)
   drawCircle(
     color = Color(0xFF14100C),
-    radius = 4.6.dp.toPx(),
-    center = keyholeCenter,
+    radius = 4.2f * unit,
+    center = claspCenter,
   )
   drawRoundRect(
     color = Color(0xFF14100C),
-    topLeft = Offset(keyholeCenter.x - 2.4.dp.toPx(), keyholeCenter.y),
-    size = Size(4.8.dp.toPx(), 10.dp.toPx()),
-    cornerRadius = CornerRadius(1.5.dp.toPx(), 1.5.dp.toPx()),
+    topLeft = Offset(claspCenter.x - 2.2f * unit, claspCenter.y),
+    size = Size(4.4f * unit, 10f * unit),
+    cornerRadius = CornerRadius(1.2f * unit, 1.2f * unit),
   )
 
-  if (isUnlocked || lockRingPulse > 0.02f) {
+  if (isOpen || claspPulse > 0.02f) {
     drawCircle(
       color = goldLight.copy(
-        alpha = (0.45f * (if (isUnlocked) 1f else 0f) + 0.65f * lockRingPulse).coerceIn(0f, 1f),
+        alpha = (0.45f * (if (isOpen) 1f else 0f) + 0.65f * claspPulse).coerceIn(0f, 1f),
       ),
-      radius = 4.dp.toPx(),
-      center = keyholeCenter,
+      radius = 3.6f * unit,
+      center = claspCenter,
     )
   }
 
-  // Unlock/Lock circular burst ring around the keyhole
-  if (lockRingPulse > 0.01f) {
-    val pulseR = lerp(10.dp.toPx(), 38.dp.toPx(), lockRingPulse)
+  // Subtle golden pulse ring when clasp opens or closes
+  if (claspPulse > 0.01f) {
+    val pulseR = lerp(10f * unit, 38f * unit, claspPulse)
     drawCircle(
-      color = goldLight.copy(alpha = (1f - lockRingPulse) * 0.85f),
+      color = goldLight.copy(alpha = (1f - claspPulse) * 0.85f),
       radius = pulseR,
-      center = keyholeCenter,
-      style = Stroke(width = 2.6.dp.toPx()),
+      center = claspCenter,
+      style = Stroke(width = 2.6f * unit),
     )
-  }
-
-  // 6. Ornate Golden Key inserting & turning at the keyhole
-  if (keyAlpha > 0.01f) {
-    val keyTipX = keyholeCenter.x + lerp(52.dp.toPx(), 2.dp.toPx(), keySlideIn)
-    val keyTipY = keyholeCenter.y + 1.dp.toPx()
-
-    translate(left = keyTipX, top = keyTipY) {
-      rotate(degrees = keyTurnDeg, pivot = Offset.Zero) {
-        val shaftLen = 40.dp.toPx()
-        val bowRadius = 13.dp.toPx()
-        val bowCenter = Offset(shaftLen + bowRadius - 2.dp.toPx(), 0f)
-
-        // Key shadow
-        drawLine(
-          color = Color.Black.copy(alpha = 0.35f * keyAlpha),
-          start = Offset(0f, 3.dp.toPx()),
-          end = Offset(shaftLen, 3.dp.toPx()),
-          strokeWidth = 6.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-
-        // Key teeth (entering keyhole)
-        val teethPath =
-          Path().apply {
-            moveTo(2.dp.toPx(), 2.dp.toPx())
-            lineTo(2.dp.toPx(), 10.dp.toPx())
-            lineTo(7.dp.toPx(), 10.dp.toPx())
-            lineTo(7.dp.toPx(), 6.dp.toPx())
-            lineTo(12.dp.toPx(), 6.dp.toPx())
-            lineTo(12.dp.toPx(), 9.dp.toPx())
-            lineTo(16.dp.toPx(), 9.dp.toPx())
-            lineTo(16.dp.toPx(), 2.dp.toPx())
-            close()
-          }
-        drawPath(path = teethPath, color = goldMid.copy(alpha = keyAlpha))
-        drawPath(
-          path = teethPath,
-          color = goldLight.copy(alpha = 0.8f * keyAlpha),
-          style = Stroke(width = 1.dp.toPx(), join = StrokeJoin.Round),
-        )
-
-        // Golden shaft
-        drawLine(
-          brush =
-            Brush.verticalGradient(
-              colors =
-                listOf(
-                  goldLight.copy(alpha = keyAlpha),
-                  goldMid.copy(alpha = keyAlpha),
-                  goldDeep.copy(alpha = keyAlpha),
-                ),
-            ),
-          start = Offset(0f, 0f),
-          end = Offset(shaftLen, 0f),
-          strokeWidth = 6.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-
-        // Collar ring
-        drawRoundRect(
-          color = goldLight.copy(alpha = keyAlpha),
-          topLeft = Offset(shaftLen - 4.dp.toPx(), -6.dp.toPx()),
-          size = Size(5.dp.toPx(), 12.dp.toPx()),
-          cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
-        )
-
-        // Ornate circular key bow (handle)
-        drawCircle(
-          color = PrimaryNavyDark.copy(alpha = 0.35f * keyAlpha),
-          radius = bowRadius,
-          center = bowCenter,
-        )
-        drawCircle(
-          color = goldMid.copy(alpha = keyAlpha),
-          radius = bowRadius,
-          center = bowCenter,
-          style = Stroke(width = 5.dp.toPx()),
-        )
-        drawCircle(
-          color = goldLight.copy(alpha = 0.9f * keyAlpha),
-          radius = bowRadius + 1.5.dp.toPx(),
-          center = bowCenter,
-          style = Stroke(width = 1.4.dp.toPx()),
-        )
-      }
-    }
   }
 }

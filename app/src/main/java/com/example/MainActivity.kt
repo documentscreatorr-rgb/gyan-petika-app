@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -48,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -149,27 +151,61 @@ private val bottomTabs =
 class MainActivity : ComponentActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      splashScreen.setOnExitAnimationListener { splashScreenView ->
+        splashScreenView.remove()
+      }
+    }
     enableEdgeToEdge()
     setContent {
-      val viewModel: MainViewModel = viewModel()
-      val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+      var hasPlayedLaunchChest by rememberSaveable { mutableStateOf(false) }
+      var isMainContentMounted by remember { mutableStateOf(hasPlayedLaunchChest) }
 
-      GyanPetikaTheme(
-        themeMode = themeSettings.themeMode,
-        eyeComfortPaperMode = themeSettings.eyeComfortPaperMode,
-      ) {
-        GyanPetikaApp(
-          viewModel = viewModel,
-          onFinishClose = { finish() },
-        )
+      LaunchedEffect(Unit) {
+        if (!isMainContentMounted) {
+          // Commit Frame 1 of the opening chest animation immediately before mounting ViewModel & NavHost
+          withFrameNanos { }
+          isMainContentMounted = true
+        }
+      }
+
+      LaunchedEffect(hasPlayedLaunchChest) {
+        if (hasPlayedLaunchChest) {
+          window.setBackgroundDrawable(null)
+          WebViewPool.warmUpOnIdle(applicationContext)
+        }
+      }
+
+      Box(modifier = Modifier.fillMaxSize()) {
+        if (isMainContentMounted) {
+          val viewModel: MainViewModel = viewModel()
+          val themeSettings by viewModel.themeSettings.collectAsStateWithLifecycle()
+
+          GyanPetikaTheme(
+            themeMode = themeSettings.themeMode,
+            eyeComfortPaperMode = themeSettings.eyeComfortPaperMode,
+          ) {
+            GyanPetikaApp(
+              viewModel = viewModel,
+              hasPlayedLaunchChest = hasPlayedLaunchChest,
+              onFinishClose = { finish() },
+            )
+          }
+        }
+
+        if (!hasPlayedLaunchChest) {
+          GyanPetikaTheme {
+            GyanPetikaChestOverlay(
+              mode = PetikaAnimationMode.OPENING,
+              onFinished = { hasPlayedLaunchChest = true },
+            )
+          }
+        }
       }
     }
     val launchIntent = intent
     lifecycleScope.launch(Dispatchers.IO) {
       configureAppCheck(applicationContext, launchIntent)
-    }
-    window.decorView.post {
-      WebViewPool.warmUpOnIdle(applicationContext)
     }
   }
 }
@@ -177,6 +213,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun GyanPetikaApp(
   viewModel: MainViewModel,
+  hasPlayedLaunchChest: Boolean,
   onFinishClose: () -> Unit = {},
 ) {
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -186,12 +223,11 @@ private fun GyanPetikaApp(
   val currentRoute = navBackStackEntry?.destination?.route
   val snackbarHostState = remember { SnackbarHostState() }
   var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
-  var hasPlayedLaunchChest by rememberSaveable { mutableStateOf(false) }
   var isClosingApp by remember { mutableStateOf(false) }
   val lifecycleOwner = LocalLifecycleOwner.current
   val canPopBack = navController.previousBackStackEntry != null
 
-  // Intercept app-closing Back press at root so Gyan Petika locks with the key before exiting.
+  // Intercept app-closing Back press at root so Gyan Petika closes cleanly before exiting.
   BackHandler(
     enabled = !isClosingApp && !showSettingsSheet && !canPopBack && hasPlayedLaunchChest,
   ) {
@@ -590,12 +626,7 @@ private fun GyanPetikaApp(
       )
     }
 
-    if (!hasPlayedLaunchChest) {
-      GyanPetikaChestOverlay(
-        mode = PetikaAnimationMode.OPENING,
-        onFinished = { hasPlayedLaunchChest = true },
-      )
-    } else if (isClosingApp) {
+    if (isClosingApp) {
       GyanPetikaChestOverlay(
         mode = PetikaAnimationMode.LOCKING,
         onFinished = onFinishClose,
