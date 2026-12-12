@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -29,6 +30,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +63,9 @@ enum class PetikaAnimationMode {
   LOCKING,
 }
 
+// Immediate-start smooth easing so the lid visibly lifts on the very first frames (zero settle wait)
+private val LidOpenImmediateEasing = CubicBezierEasing(0.14f, 0.58f, 0.22f, 1.0f)
+
 private fun phaseFraction(progress: Float, start: Float, end: Float): Float {
   if (end <= start) return 1f
   return ((progress - start) / (end - start)).coerceIn(0f, 1f)
@@ -80,66 +86,51 @@ private fun easeOutBackSubtle(t: Float): Float {
 
 /**
  * Full-screen animated Gyan Petika ("Box of Knowledge") chest sequence:
- * - OPENING: On app launch, the brass clasp releases and the Petika lid smoothly swings open with
- *   golden radiance & rising knowledge sparkles before revealing the Home screen.
- * - LOCKING: When closing the app, the open Petika smoothly shuts and the brass clasp closes before
- *   exiting.
+ * - OPENING: Starts lifting the clasp and lid immediately on Frame 1 with zero initial pause,
+ *   signals [onReadyToMountContent] once the lid reaches wide-open so Home mounts behind the
+ *   opaque glowing chest without hitching the lid motion, then fades smoothly into Home.
+ * - LOCKING: Smoothly shuts the Petika and keeps the dark backdrop 100% opaque until exit.
  */
 @Composable
 fun GyanPetikaChestOverlay(
   mode: PetikaAnimationMode,
   onFinished: () -> Unit,
   modifier: Modifier = Modifier,
+  onReadyToMountContent: () -> Unit = {},
 ) {
   val progress = remember(mode) { Animatable(0f) }
 
   LaunchedEffect(mode) {
-    val totalDurationMs = if (mode == PetikaAnimationMode.OPENING) 1850 else 1650
-    progress.animateTo(
-      targetValue = 1f,
-      animationSpec = tween(durationMillis = totalDurationMs, easing = LinearEasing),
-    )
+    if (mode == PetikaAnimationMode.OPENING) {
+      // Phase 1: Unobstructed 60/120fps lid opening (0.00 -> 0.70 over 1080ms)
+      progress.animateTo(
+        targetValue = 0.70f,
+        animationSpec = tween(durationMillis = 1080, easing = LinearEasing),
+      )
+      // Mount HomeScreen behind the 100% opaque open glowing chest while lid rests open
+      onReadyToMountContent()
+      // Phase 2: Brief golden glow hold + smooth fade-out into ready HomeScreen (470ms)
+      progress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 470, easing = LinearEasing),
+      )
+    } else {
+      progress.animateTo(
+        targetValue = 1f,
+        animationSpec = tween(durationMillis = 1480, easing = LinearEasing),
+      )
+    }
     onFinished()
   }
 
-  val p = progress.value
-
-  val overlayAlpha: Float
-  val chestScale: Float
-  val lidOpen: Float
-  val latchReleased: Float
-  val claspPulse: Float
-  val backdropGlow: Float
-  val labelAlpha: Float
-  val isOpenState: Boolean
-
-  if (mode == PetikaAnimationMode.OPENING) {
-    val fadeOutFrac = phaseFraction(p, 0.84f, 1.00f)
-    val smoothFadeOut = FastOutSlowInEasing.transform(fadeOutFrac)
-    overlayAlpha = 1f - smoothFadeOut
-    // Start at exact 1.0f scale matching the OS splash chest 1:1 with zero initial pause
-    chestScale = 1.0f + 0.08f * smoothFadeOut
-
-    latchReleased = easeOutBackSubtle(phaseFraction(p, 0.00f, 0.24f))
-    lidOpen = easeInOutSmooth(phaseFraction(p, 0.06f, 0.72f))
-    claspPulse = sin(phaseFraction(p, 0.04f, 0.36f) * PI).toFloat().coerceIn(0f, 1f)
-    backdropGlow = easeInOutSmooth(phaseFraction(p, 0.00f, 0.38f))
-    labelAlpha = easeInOutSmooth(phaseFraction(p, 0.04f, 0.22f))
-    isOpenState = p >= 0.26f
-  } else {
-    val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.14f))
-    val fadeOutFrac = easeInOutSmooth(phaseFraction(p, 0.86f, 1.00f))
-    overlayAlpha = fadeInFrac * (1f - fadeOutFrac)
-    chestScale = lerp(0.95f, 1.0f, fadeInFrac) - 0.04f * fadeOutFrac
-
-    val lidShutFrac = easeInOutSmooth(phaseFraction(p, 0.14f, 0.68f))
-    lidOpen = 1f - lidShutFrac
-    latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.58f, 0.80f))
-    claspPulse = sin(phaseFraction(p, 0.68f, 0.88f) * PI).toFloat().coerceIn(0f, 1f)
-    backdropGlow = 1f
-    labelAlpha = 1f
-    isOpenState = p < 0.64f
-  }
+  // Only recompose text/icon ONCE when the open/closed status flips (zero per-frame recompositions)
+  val isOpenState by
+    remember(mode) {
+      derivedStateOf {
+        val p = progress.value
+        if (mode == PetikaAnimationMode.OPENING) p >= 0.16f else p < 0.64f
+      }
+    }
 
   val statusText =
     when (mode) {
@@ -150,12 +141,33 @@ fun GyanPetikaChestOverlay(
     }
 
   val blockerInteraction = remember { MutableInteractionSource() }
+  val radialBackdrop =
+    remember {
+      Brush.radialGradient(
+        colors =
+          listOf(
+            Color(0xFF173D6C),
+            PrimaryNavyDark,
+            Color(0xFF050F1D),
+          ),
+      )
+    }
 
   Box(
     modifier =
       modifier
         .fillMaxSize()
-        .graphicsLayer { alpha = overlayAlpha.coerceIn(0f, 1f) }
+        .graphicsLayer {
+          val p = progress.value
+          alpha =
+            if (mode == PetikaAnimationMode.OPENING) {
+              val fadeOutFrac = phaseFraction(p, 0.84f, 1.00f)
+              (1f - FastOutSlowInEasing.transform(fadeOutFrac)).coerceIn(0f, 1f)
+            } else {
+              // Stay 100% opaque through exit so the underlying Home screen never flashes back
+              easeInOutSmooth(phaseFraction(p, 0.00f, 0.14f)).coerceIn(0f, 1f)
+            }
+        }
         .background(PrimaryNavyDark)
         .clickable(
           interactionSource = blockerInteraction,
@@ -173,17 +185,16 @@ fun GyanPetikaChestOverlay(
       modifier =
         Modifier
           .fillMaxSize()
-          .graphicsLayer { alpha = backdropGlow }
-          .background(
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  Color(0xFF173D6C),
-                  PrimaryNavyDark,
-                  Color(0xFF050F1D),
-                ),
-            )
-          ),
+          .graphicsLayer {
+            val p = progress.value
+            alpha =
+              if (mode == PetikaAnimationMode.OPENING) {
+                easeInOutSmooth(phaseFraction(p, 0.00f, 0.34f))
+              } else {
+                1f - 0.35f * easeInOutSmooth(phaseFraction(p, 0.86f, 1.00f))
+              }
+          }
+          .background(radialBackdrop),
     )
 
     // Symmetric top/bottom weights pin the 288dp Canvas to exact physical screen center,
@@ -192,6 +203,16 @@ fun GyanPetikaChestOverlay(
       horizontalAlignment = Alignment.CenterHorizontally,
       modifier =
         Modifier.fillMaxSize().padding(horizontal = 24.dp).graphicsLayer {
+          val p = progress.value
+          val chestScale =
+            if (mode == PetikaAnimationMode.OPENING) {
+              val fadeOutFrac = FastOutSlowInEasing.transform(phaseFraction(p, 0.84f, 1.00f))
+              1.0f + 0.08f * fadeOutFrac
+            } else {
+              val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.14f))
+              val settleFrac = easeInOutSmooth(phaseFraction(p, 0.86f, 1.00f))
+              lerp(0.95f, 1.0f, fadeInFrac) - 0.03f * settleFrac
+            }
           scaleX = chestScale
           scaleY = chestScale
         },
@@ -201,11 +222,30 @@ fun GyanPetikaChestOverlay(
       Canvas(
         modifier = Modifier.size(288.dp),
       ) {
+        val p = progress.value
+        val lidOpen: Float
+        val latchReleased: Float
+        val claspPulse: Float
+        val openGlow: Boolean
+
+        if (mode == PetikaAnimationMode.OPENING) {
+          latchReleased = easeOutBackSubtle(phaseFraction(p, 0.00f, 0.20f))
+          lidOpen = LidOpenImmediateEasing.transform(phaseFraction(p, 0.00f, 0.68f))
+          claspPulse = sin(phaseFraction(p, 0.00f, 0.32f) * PI).toFloat().coerceIn(0f, 1f)
+          openGlow = p >= 0.16f
+        } else {
+          val lidShutFrac = easeInOutSmooth(phaseFraction(p, 0.14f, 0.68f))
+          lidOpen = 1f - lidShutFrac
+          latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.58f, 0.80f))
+          claspPulse = sin(phaseFraction(p, 0.68f, 0.88f) * PI).toFloat().coerceIn(0f, 1f)
+          openGlow = p < 0.64f
+        }
+
         drawGyanPetikaChest(
           lidOpen = lidOpen.coerceIn(0f, 1f),
           latchReleased = latchReleased.coerceIn(0f, 1.06f),
           claspPulse = claspPulse,
-          isOpen = isOpenState,
+          isOpen = openGlow,
         )
       }
 
@@ -213,7 +253,15 @@ fun GyanPetikaChestOverlay(
         modifier =
           Modifier
             .weight(1f)
-            .graphicsLayer { alpha = labelAlpha },
+            .graphicsLayer {
+              val p = progress.value
+              alpha =
+                if (mode == PetikaAnimationMode.OPENING) {
+                  easeInOutSmooth(phaseFraction(p, 0.02f, 0.20f))
+                } else {
+                  1f
+                }
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Top,
       ) {

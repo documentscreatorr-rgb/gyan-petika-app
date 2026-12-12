@@ -17,31 +17,27 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.util.lerp
 import androidx.navigation.NavBackStackEntry
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
 
-const val BOOK_TURN_FORWARD_MS = 540
-const val BOOK_TURN_BACK_MS = 500
+const val BOOK_TURN_FORWARD_MS = 560
+const val BOOK_TURN_BACK_MS = 520
 
-// Silky, natural paper-turn acceleration & deceleration with zero harsh snap
-private val BookPageForwardEasing = CubicBezierEasing(0.25f, 0.08f, 0.16f, 1.0f)
-private val BookPageBackEasing = CubicBezierEasing(0.26f, 0.06f, 0.18f, 1.0f)
-
-private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
-  val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-  return t * t * (3f - 2f * t)
-}
+// Smooth, natural book page-curl curve with fluid acceleration & landing
+private val BookPageForwardEasing = CubicBezierEasing(0.28f, 0.04f, 0.18f, 1.0f)
+private val BookPageBackEasing = CubicBezierEasing(0.26f, 0.04f, 0.20f, 1.0f)
 
 enum class BookTurnRole {
   SETTLED,
@@ -52,9 +48,9 @@ enum class BookTurnRole {
 }
 
 /**
- * Tracks per-destination book page-turn roles reactively so forward navigation flips the new page
- * right-to-left over the previous page, and back navigation peels the current page left-to-right
- * off the previous page.
+ * Tracks per-destination book page-turn roles reactively so forward navigation curls the page
+ * right-to-left to reveal the new page, and back navigation curls the page left-to-right to return
+ * to the previous page.
  */
 @Stable
 class BookPageTurnCoordinator {
@@ -86,11 +82,13 @@ class BookPageTurnCoordinator {
 }
 
 /**
- * Wraps a NavHost destination in a GPU-cached 3D book page-turn surface:
- * - Screen content lives in its own isolated graphicsLayer so its DisplayList is NEVER
- *   re-recorded while the page flips.
- * - Curved paper sheen, spine fold shading, and moving cast shadows live in a lightweight sibling
- *   overlay using pre-allocated remembered Brushes (zero allocations / zero Shader rebuilds/frame).
+ * Wraps a NavHost destination in a true GPU-accelerated book page-curl transition:
+ * - Forward navigation sweeps a cylindrical curled paper fold right-to-left, smoothly revealing
+ *   the new page cleanly underneath the moving fold.
+ * - Back navigation rolls the cylindrical curled paper fold left-to-right, uncovering the previous
+ *   page seamlessly.
+ * - Screen content stays cached inside an isolated graphicsLayer (zero recompositions & zero
+ *   DisplayList re-recording per frame) with pre-allocated Brushes.
  */
 @Composable
 fun AnimatedContentScope.BookPageTurnDestination(
@@ -99,7 +97,6 @@ fun AnimatedContentScope.BookPageTurnDestination(
   content: @Composable () -> Unit,
 ) {
   val entryId = entry.id
-  // Subscribe to transition state and role map so settled screens recompose when popped/covered
   @Suppress("UNUSED_VARIABLE")
   val transitionCurrentState = transition.currentState
   @Suppress("UNUSED_VARIABLE")
@@ -112,8 +109,8 @@ fun AnimatedContentScope.BookPageTurnDestination(
     }
   }
 
-  // 0f = flat/settled page, 1f = fully turned open along the right edge
-  val pageTurnAmountState =
+  // 0f = fully settled page (fold at left edge x=0), 1f = fully turned off (fold at right edge x=W)
+  val foldPositionState =
     transition.animateFloat(
       transitionSpec = {
         when {
@@ -123,7 +120,7 @@ fun AnimatedContentScope.BookPageTurnDestination(
             tween(durationMillis = BOOK_TURN_BACK_MS, easing = BookPageBackEasing)
         }
       },
-      label = "book_page_turn",
+      label = "book_page_fold",
     ) { state ->
       when (state) {
         EnterExitState.PreEnter ->
@@ -134,7 +131,7 @@ fun AnimatedContentScope.BookPageTurnDestination(
       }
     }
 
-  // 0f = fully uncovered flat page, 1f = resting underneath the turning page
+  // 0f = fully uncovered flat page, 1f = covered underneath the turning page
   val underneathProgressState =
     transition.animateFloat(
       transitionSpec = {
@@ -156,117 +153,130 @@ fun AnimatedContentScope.BookPageTurnDestination(
       }
     }
 
-  val density = LocalDensity.current.density
   val surfaceBg = MaterialTheme.colorScheme.background
-  val pageEdgeColor = MaterialTheme.colorScheme.outline
+  val surfaceColor = MaterialTheme.colorScheme.surface
+  val surfaceVariantColor = MaterialTheme.colorScheme.surfaceVariant
+  val curlRimColor = MaterialTheme.colorScheme.outline
 
-  // Pre-allocated Brushes so every animation frame runs with zero heap allocations & zero Shader rebuilds
-  val paperArchSheenBrush =
-    remember {
+  // Pre-allocated Brushes adapted to current Light / Dark / Eye-Comfort Paper theme
+  val paperCurlBrush =
+    remember(surfaceColor, surfaceVariantColor) {
+      val paperHighlight = lerp(surfaceColor, Color.White, 0.55f)
+      val paperMid = lerp(surfaceColor, surfaceVariantColor, 0.55f)
+      val paperShade = lerp(surfaceVariantColor, Color.Black, 0.16f)
       Brush.horizontalGradient(
-        0.00f to Color.Black.copy(alpha = 0.22f),
-        0.07f to Color.White.copy(alpha = 0.26f),
-        0.22f to Color.White.copy(alpha = 0.08f),
-        0.70f to Color.Transparent,
-        1.00f to Color.Transparent,
+        0.00f to paperShade,
+        0.16f to paperMid,
+        0.46f to paperHighlight,
+        0.78f to paperMid,
+        1.00f to paperShade,
       )
     }
-  val spineCreaseBrush =
-    remember {
-      Brush.horizontalGradient(
-        0.60f to Color.Transparent,
-        1.00f to Color.Black.copy(alpha = 0.30f),
-      )
-    }
-  val underCastBandBrush =
+  val leftCastShadowBrush =
     remember {
       Brush.horizontalGradient(
         0.00f to Color.Transparent,
-        0.50f to Color.Black.copy(alpha = 0.30f),
+        0.55f to Color.Black.copy(alpha = 0.14f),
+        1.00f to Color.Black.copy(alpha = 0.34f),
+      )
+    }
+  val rightCreaseShadowBrush =
+    remember {
+      Brush.horizontalGradient(
+        0.00f to Color.Black.copy(alpha = 0.28f),
+        0.35f to Color.Black.copy(alpha = 0.11f),
         1.00f to Color.Transparent,
       )
     }
 
-  Box(
-    modifier =
-      Modifier.fillMaxSize()
-        .graphicsLayer {
-          val t = pageTurnAmountState.value.coerceIn(0f, 1f)
-          val u = underneathProgressState.value.coerceIn(0f, 1f)
-          val isTurning = t > 0.0005f
-          val isUnderneath = !isTurning && u > 0.0005f
-
-          // Balanced 3D book perspective: clear depth without harsh top/bottom edge distortion
-          cameraDistance = 16f * density
-          if (isTurning) {
-            transformOrigin = TransformOrigin(1f, 0.5f)
-            rotationY = 78f * t
-            translationX = size.width * 0.05f * t
-            val sheetScale = lerp(1f, 0.95f, t)
-            scaleX = sheetScale
-            scaleY = sheetScale
-            // Continuous C1-smooth edge fade right near the outer margin (zero pop)
-            alpha = 1f - smoothstep(0.78f, 1.0f, t)
-          } else if (isUnderneath) {
-            transformOrigin = TransformOrigin(0f, 0.5f)
-            rotationY = -8.5f * u
-            translationX = -size.width * 0.05f * u
-            val baseScale = lerp(1f, 0.952f, u)
-            scaleX = baseScale
-            scaleY = baseScale
-            alpha = 1f
+  Box(modifier = Modifier.fillMaxSize()) {
+    // 1. Page content: cached in its own GPU RenderNode, cleanly scissor-clipped to [foldX .. W]
+    Box(
+      modifier =
+        Modifier.fillMaxSize().drawWithContent {
+          val t = foldPositionState.value.coerceIn(0f, 1f)
+          if (t > 0.0005f) {
+            val foldX = size.width * t
+            if (foldX < size.width - 0.5f) {
+              clipRect(left = foldX, top = 0f, right = size.width, bottom = size.height) {
+                this@drawWithContent.drawContent()
+              }
+            }
           } else {
-            rotationY = 0f
-            translationX = 0f
-            scaleX = 1f
-            scaleY = 1f
-            alpha = 1f
+            drawContent()
           }
-        }
-        .background(surfaceBg),
-  ) {
-    // Isolated RenderNode layer for page content — stays cached on GPU across all flip frames
-    Box(modifier = Modifier.fillMaxSize().graphicsLayer {}) {
-      content()
+        },
+    ) {
+      Box(modifier = Modifier.fillMaxSize().background(surfaceBg).graphicsLayer {}) {
+        content()
+      }
     }
 
-    // Ultra-lightweight lighting & cast shadow overlay (only this Spacer redraws during the flip)
+    // 2. Unclipped 3D cylindrical paper curl strip & cast shadows sweeping smoothly across [0 .. W]
     Spacer(
       modifier =
         Modifier.fillMaxSize().drawBehind {
-          val t = pageTurnAmountState.value.coerceIn(0f, 1f)
+          val t = foldPositionState.value.coerceIn(0f, 1f)
           val u = underneathProgressState.value.coerceIn(0f, 1f)
-          val isTurning = t > 0.0005f
-          val isUnderneath = !isTurning && u > 0.0005f
 
-          if (isTurning && size.width > 1f) {
+          if (t > 0.0005f && t < 0.9995f && size.width > 1f) {
             val arch = sin(t * PI).toFloat().coerceIn(0f, 1f)
+            // Swells smoothly from 0 at both edges to a wide curved sheet in the middle of the turn
+            val curlFactor = arch.pow(0.62f)
+            val foldX = size.width * t
+            val curlW = (size.width * 0.23f * curlFactor).coerceAtLeast(0f)
+            val leftShadowW = (size.width * 0.16f * arch).coerceAtLeast(0f)
+            val rightShadowW = (size.width * 0.14f * curlFactor).coerceAtLeast(0f)
 
-            // Curved paper sheen + leading edge crease (zero allocation: static brush + dynamic alpha)
-            drawRect(brush = paperArchSheenBrush, alpha = arch)
-            drawRect(brush = spineCreaseBrush, alpha = t)
-
-            // Crisp paper edge rim along the turning left edge
-            drawRect(
-              color = pageEdgeColor,
-              topLeft = Offset.Zero,
-              size = Size(2.5.dp.toPx(), size.height),
-              alpha = 0.85f * arch,
-            )
-          } else if (isUnderneath && size.width > 1f) {
-            val arch = sin(u * PI).toFloat().coerceIn(0f, 1f)
-
-            // Smooth ambient dimming underneath + sweeping cast shadow band via pure GPU translate
-            drawRect(color = Color.Black, alpha = 0.24f * u)
-            val bandW = size.width * 0.44f
-            val shadowLeft = (1f - u) * size.width - bandW * 0.5f
-            translate(left = shadowLeft) {
-              drawRect(
-                brush = underCastBandBrush,
-                size = Size(bandW, size.height),
-                alpha = arch,
-              )
+            // Soft drop shadow cast to the LEFT onto the page underneath
+            if (leftShadowW > 0.5f) {
+              translate(left = foldX - curlW - leftShadowW) {
+                drawRect(
+                  brush = leftCastShadowBrush,
+                  size = Size(leftShadowW, size.height),
+                  alpha = arch,
+                )
+              }
             }
+
+            // Soft crease shadow cast to the RIGHT onto the newly revealed page
+            if (rightShadowW > 0.5f) {
+              translate(left = foldX) {
+                drawRect(
+                  brush = rightCreaseShadowBrush,
+                  size = Size(rightShadowW, size.height),
+                  alpha = curlFactor,
+                )
+              }
+            }
+
+            // Cylindrical back-of-page curl strip rolling smoothly with the fold
+            if (curlW > 0.5f) {
+              val rimW = 1.5.dp.toPx()
+              translate(left = foldX - curlW) {
+                drawRect(
+                  brush = paperCurlBrush,
+                  size = Size(curlW, size.height),
+                )
+                // Crisp outer paper edge rim
+                drawRect(
+                  color = curlRimColor,
+                  topLeft = Offset.Zero,
+                  size = Size(rimW, size.height),
+                  alpha = 0.72f * curlFactor,
+                )
+                // Subtle dark crease line along the inner fold
+                drawRect(
+                  color = Color.Black,
+                  topLeft = Offset((curlW - rimW).coerceAtLeast(0f), 0f),
+                  size = Size(rimW, size.height),
+                  alpha = 0.20f * arch,
+                )
+              }
+            }
+          } else if (u > 0.0005f && size.width > 1f) {
+            // Subtle shadow darkening on the page resting underneath
+            drawRect(color = Color.Black, alpha = 0.12f * u)
           }
         },
     )

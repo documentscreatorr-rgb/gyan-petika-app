@@ -49,7 +49,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,6 +69,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.data.BundledContent
 import com.example.data.StudyPost
 import com.example.ui.MainViewModel
 import com.example.ui.components.BOOK_TURN_BACK_MS
@@ -161,14 +161,6 @@ class MainActivity : ComponentActivity() {
       var hasPlayedLaunchChest by rememberSaveable { mutableStateOf(false) }
       var isMainContentMounted by remember { mutableStateOf(hasPlayedLaunchChest) }
 
-      LaunchedEffect(Unit) {
-        if (!isMainContentMounted) {
-          // Commit Frame 1 of the opening chest animation immediately before mounting ViewModel & NavHost
-          withFrameNanos { }
-          isMainContentMounted = true
-        }
-      }
-
       LaunchedEffect(hasPlayedLaunchChest) {
         if (hasPlayedLaunchChest) {
           window.setBackgroundDrawable(null)
@@ -188,7 +180,15 @@ class MainActivity : ComponentActivity() {
             GyanPetikaApp(
               viewModel = viewModel,
               hasPlayedLaunchChest = hasPlayedLaunchChest,
-              onFinishClose = { finish() },
+              onFinishClose = {
+                finish()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                  overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, android.R.anim.fade_out)
+                } else {
+                  @Suppress("DEPRECATION")
+                  overridePendingTransition(0, android.R.anim.fade_out)
+                }
+              },
             )
           }
         }
@@ -197,6 +197,7 @@ class MainActivity : ComponentActivity() {
           GyanPetikaTheme {
             GyanPetikaChestOverlay(
               mode = PetikaAnimationMode.OPENING,
+              onReadyToMountContent = { isMainContentMounted = true },
               onFinished = { hasPlayedLaunchChest = true },
             )
           }
@@ -205,6 +206,8 @@ class MainActivity : ComponentActivity() {
     }
     val launchIntent = intent
     lifecycleScope.launch(Dispatchers.IO) {
+      // Pre-load fallback posts class off the main thread while the box opens at 60/120fps
+      BundledContent.fallbackPosts
       configureAppCheck(applicationContext, launchIntent)
     }
   }
