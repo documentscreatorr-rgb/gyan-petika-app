@@ -393,24 +393,28 @@ private fun GyanPetikaApp(
                 enteringId = targetState.id,
                 exitingId = initialState.id,
               )
-              fadeIn(animationSpec = tween(BOOK_TURN_FORWARD_MS), initialAlpha = 0.99f)
+              fadeIn(animationSpec = tween(BOOK_TURN_FORWARD_MS), initialAlpha = 0.999f)
             },
             exitTransition = {
-              fadeOut(animationSpec = tween(BOOK_TURN_FORWARD_MS), targetAlpha = 0.99f)
+              bookTurnCoordinator.onForwardTurn(
+                enteringId = targetState.id,
+                exitingId = initialState.id,
+              )
+              fadeOut(animationSpec = tween(BOOK_TURN_FORWARD_MS), targetAlpha = 0.999f)
             },
             popEnterTransition = {
               bookTurnCoordinator.onBackTurn(
                 poppingId = initialState.id,
                 returningId = targetState.id,
               )
-              fadeIn(animationSpec = tween(BOOK_TURN_BACK_MS), initialAlpha = 0.99f)
+              fadeIn(animationSpec = tween(BOOK_TURN_BACK_MS), initialAlpha = 0.999f)
             },
             popExitTransition = {
               bookTurnCoordinator.onBackTurn(
                 poppingId = initialState.id,
                 returningId = targetState.id,
               )
-              fadeOut(animationSpec = tween(BOOK_TURN_BACK_MS), targetAlpha = 0.99f)
+              fadeOut(animationSpec = tween(BOOK_TURN_BACK_MS), targetAlpha = 0.999f)
             },
           ) {
             composable(route = Routes.HOME) { entry ->

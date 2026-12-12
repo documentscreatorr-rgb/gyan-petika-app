@@ -94,7 +94,7 @@ fun GyanPetikaChestOverlay(
   val progress = remember(mode) { Animatable(0f) }
 
   LaunchedEffect(mode) {
-    val totalDurationMs = if (mode == PetikaAnimationMode.OPENING) 920 else 880
+    val totalDurationMs = if (mode == PetikaAnimationMode.OPENING) 1850 else 1650
     progress.animateTo(
       targetValue = 1f,
       animationSpec = tween(durationMillis = totalDurationMs, easing = LinearEasing),
@@ -114,28 +114,28 @@ fun GyanPetikaChestOverlay(
   val isOpenState: Boolean
 
   if (mode == PetikaAnimationMode.OPENING) {
-    val fadeOutFrac = phaseFraction(p, 0.78f, 1.00f)
+    val fadeOutFrac = phaseFraction(p, 0.84f, 1.00f)
     val smoothFadeOut = FastOutSlowInEasing.transform(fadeOutFrac)
     overlayAlpha = 1f - smoothFadeOut
     // Start at exact 1.0f scale matching the OS splash chest 1:1 with zero initial pause
     chestScale = 1.0f + 0.08f * smoothFadeOut
 
-    latchReleased = easeOutBackSubtle(phaseFraction(p, 0.00f, 0.22f))
-    lidOpen = FastOutSlowInEasing.transform(phaseFraction(p, 0.04f, 0.72f))
-    claspPulse = sin(phaseFraction(p, 0.02f, 0.34f) * PI).toFloat().coerceIn(0f, 1f)
-    backdropGlow = easeInOutSmooth(phaseFraction(p, 0.00f, 0.35f))
-    labelAlpha = easeInOutSmooth(phaseFraction(p, 0.04f, 0.24f))
-    isOpenState = p >= 0.20f
+    latchReleased = easeOutBackSubtle(phaseFraction(p, 0.00f, 0.24f))
+    lidOpen = easeInOutSmooth(phaseFraction(p, 0.06f, 0.72f))
+    claspPulse = sin(phaseFraction(p, 0.04f, 0.36f) * PI).toFloat().coerceIn(0f, 1f)
+    backdropGlow = easeInOutSmooth(phaseFraction(p, 0.00f, 0.38f))
+    labelAlpha = easeInOutSmooth(phaseFraction(p, 0.04f, 0.22f))
+    isOpenState = p >= 0.26f
   } else {
-    val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.16f))
-    val fadeOutFrac = easeInOutSmooth(phaseFraction(p, 0.84f, 1.00f))
+    val fadeInFrac = easeInOutSmooth(phaseFraction(p, 0.00f, 0.14f))
+    val fadeOutFrac = easeInOutSmooth(phaseFraction(p, 0.86f, 1.00f))
     overlayAlpha = fadeInFrac * (1f - fadeOutFrac)
     chestScale = lerp(0.95f, 1.0f, fadeInFrac) - 0.04f * fadeOutFrac
 
     val lidShutFrac = easeInOutSmooth(phaseFraction(p, 0.14f, 0.68f))
     lidOpen = 1f - lidShutFrac
-    latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.56f, 0.76f))
-    claspPulse = sin(phaseFraction(p, 0.66f, 0.88f) * PI).toFloat().coerceIn(0f, 1f)
+    latchReleased = 1f - easeInOutSmooth(phaseFraction(p, 0.58f, 0.80f))
+    claspPulse = sin(phaseFraction(p, 0.68f, 0.88f) * PI).toFloat().coerceIn(0f, 1f)
     backdropGlow = 1f
     labelAlpha = 1f
     isOpenState = p < 0.64f

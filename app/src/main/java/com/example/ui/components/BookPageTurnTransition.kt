@@ -12,7 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -25,12 +25,15 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.navigation.NavBackStackEntry
+import kotlin.math.PI
+import kotlin.math.sin
 
-const val BOOK_TURN_FORWARD_MS = 450
-const val BOOK_TURN_BACK_MS = 410
+const val BOOK_TURN_FORWARD_MS = 620
+const val BOOK_TURN_BACK_MS = 580
 
-private val BookPageForwardEasing = CubicBezierEasing(0.16f, 1.0f, 0.30f, 1.0f)
-private val BookPageBackEasing = CubicBezierEasing(0.22f, 0.96f, 0.32f, 1.0f)
+// Balanced ease-in-out so the mid-arc of the 3D page flip is unmistakably visible
+private val BookPageForwardEasing = CubicBezierEasing(0.32f, 0.0f, 0.20f, 1.0f)
+private val BookPageBackEasing = CubicBezierEasing(0.30f, 0.0f, 0.22f, 1.0f)
 
 enum class BookTurnRole {
   SETTLED,
@@ -41,24 +44,28 @@ enum class BookTurnRole {
 }
 
 /**
- * Tracks per-destination book page-turn roles so forward navigation flips the new page
- * right-to-left over the previous page, and back navigation flips the current page
- * left-to-right back off the previous page.
+ * Tracks per-destination book page-turn roles reactively so forward navigation flips the new page
+ * right-to-left over the previous page, and back navigation peels the current page left-to-right
+ * off the previous page.
  */
 @Stable
 class BookPageTurnCoordinator {
-  private val roles = HashMap<String, BookTurnRole>()
+  private val roles = mutableStateMapOf<String, BookTurnRole>()
 
   fun onForwardTurn(enteringId: String, exitingId: String?) {
-    roles[enteringId] = BookTurnRole.TURNING_IN
-    if (exitingId != null && exitingId != enteringId) {
+    if (roles[enteringId] != BookTurnRole.TURNING_IN) {
+      roles[enteringId] = BookTurnRole.TURNING_IN
+    }
+    if (exitingId != null && exitingId != enteringId && roles[exitingId] != BookTurnRole.UNDERNEATH_EXIT) {
       roles[exitingId] = BookTurnRole.UNDERNEATH_EXIT
     }
   }
 
   fun onBackTurn(poppingId: String, returningId: String?) {
-    roles[poppingId] = BookTurnRole.TURNING_OUT
-    if (returningId != null && returningId != poppingId) {
+    if (roles[poppingId] != BookTurnRole.TURNING_OUT) {
+      roles[poppingId] = BookTurnRole.TURNING_OUT
+    }
+    if (returningId != null && returningId != poppingId && roles[returningId] != BookTurnRole.UNDERNEATH_RETURN) {
       roles[returningId] = BookTurnRole.UNDERNEATH_RETURN
     }
   }
@@ -71,9 +78,9 @@ class BookPageTurnCoordinator {
 }
 
 /**
- * Wraps a NavHost destination in a GPU-accelerated 3D book page-turn surface with silky
- * quintic easing, gentle paper curl & sheen, cast spine shadow, and zero outline-shadow
- * recomputation jitter so transitions stay locked at display refresh rate.
+ * Wraps a NavHost destination in a GPU-accelerated 3D book page-turn surface with real
+ * perspective depth, curved paper sheen, spine fold shading, and moving cast shadows on the page
+ * underneath. Reads animated floats only in the graphicsLayer/draw phases to avoid recomposition.
  */
 @Composable
 fun AnimatedContentScope.BookPageTurnDestination(
@@ -82,13 +89,12 @@ fun AnimatedContentScope.BookPageTurnDestination(
   content: @Composable () -> Unit,
 ) {
   val entryId = entry.id
-  // Subscribe to transition state changes so already-settled screens recompose on exit/pop
-  // and pick up the updated BookTurnRole (e.g. TURNING_OUT or UNDERNEATH_EXIT).
+  // Subscribe to transition state and role map so settled screens recompose when popped/covered
   @Suppress("UNUSED_VARIABLE")
   val transitionCurrentState = transition.currentState
   @Suppress("UNUSED_VARIABLE")
   val transitionTargetState = transition.targetState
-  val role = coordinator.roleFor(entryId)
+  val activeRole = coordinator.roleFor(entryId)
 
   DisposableEffect(entryId) {
     onDispose {
@@ -96,8 +102,8 @@ fun AnimatedContentScope.BookPageTurnDestination(
     }
   }
 
-  // 0f = flat/settled page, 1f = lifted and turned off to the right edge
-  val pageTurnAmount by
+  // 0f = flat/settled page, 1f = fully turned open along the right edge
+  val pageTurnAmountState =
     transition.animateFloat(
       transitionSpec = {
         when {
@@ -109,7 +115,6 @@ fun AnimatedContentScope.BookPageTurnDestination(
       },
       label = "book_page_turn",
     ) { state ->
-      val activeRole = coordinator.roleFor(entryId)
       when (state) {
         EnterExitState.PreEnter ->
           if (activeRole == BookTurnRole.TURNING_IN) 1f else 0f
@@ -120,7 +125,7 @@ fun AnimatedContentScope.BookPageTurnDestination(
     }
 
   // 0f = fully uncovered flat page, 1f = resting underneath the turning page
-  val underneathProgress by
+  val underneathProgressState =
     transition.animateFloat(
       transitionSpec = {
         when {
@@ -132,7 +137,6 @@ fun AnimatedContentScope.BookPageTurnDestination(
       },
       label = "book_page_underneath",
     ) { state ->
-      val activeRole = coordinator.roleFor(entryId)
       when (state) {
         EnterExitState.PreEnter ->
           if (activeRole == BookTurnRole.UNDERNEATH_RETURN) 1f else 0f
@@ -144,92 +148,108 @@ fun AnimatedContentScope.BookPageTurnDestination(
 
   val density = LocalDensity.current.density
   val surfaceBg = MaterialTheme.colorScheme.background
-  val pageEdgeColor = MaterialTheme.colorScheme.outlineVariant
-
-  val isTurning = pageTurnAmount > 0.0005f
-  val isUnderneath = !isTurning && underneathProgress > 0.0005f
+  val pageEdgeColor = MaterialTheme.colorScheme.outline
 
   Box(
     modifier =
       Modifier.fillMaxSize()
         .graphicsLayer {
-          cameraDistance = 28f * density
+          val t = pageTurnAmountState.value.coerceIn(0f, 1f)
+          val u = underneathProgressState.value.coerceIn(0f, 1f)
+          val isTurning = t > 0.0005f
+          val isUnderneath = !isTurning && u > 0.0005f
+
+          // Tactile 3D book perspective so the turning edge clearly arcs out toward the reader
+          cameraDistance = 12f * density
           if (isTurning) {
-            val t = pageTurnAmount.coerceIn(0f, 1f)
             transformOrigin = TransformOrigin(1f, 0.5f)
-            rotationY = 54f * t
-            translationX = size.width * 0.34f * t
-            val sheetScale = lerp(1f, 0.962f, t)
+            rotationY = 88f * t
+            translationX = size.width * 0.06f * t
+            val sheetScale = lerp(1f, 0.94f, t)
             scaleX = sheetScale
             scaleY = sheetScale
-            // Smooth cubic falloff right near the outer edge so there is zero pop
-            alpha = (1f - t * t * t).coerceIn(0f, 1f)
+            // Keep page crisp and solid through 88% of the turn; fade softly only at the razor edge
+            alpha =
+              if (t <= 0.88f) 1f
+              else (1f - ((t - 0.88f) / 0.12f)).coerceIn(0f, 1f)
           } else if (isUnderneath) {
-            val u = underneathProgress.coerceIn(0f, 1f)
             transformOrigin = TransformOrigin(0f, 0.5f)
-            rotationY = -7.5f * u
-            translationX = -size.width * 0.045f * u
-            val baseScale = lerp(1f, 0.968f, u)
+            rotationY = -10f * u
+            translationX = -size.width * 0.06f * u
+            val baseScale = lerp(1f, 0.945f, u)
             scaleX = baseScale
             scaleY = baseScale
+            alpha = 1f
+          } else {
+            rotationY = 0f
+            translationX = 0f
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
           }
         }
         .background(surfaceBg)
         .drawWithContent {
           drawContent()
-          if (isTurning && size.width > 1f) {
-            val t = pageTurnAmount.coerceIn(0f, 1f)
-            val arch = kotlin.math.sin(t * Math.PI).toFloat().coerceIn(0f, 1f)
+          val t = pageTurnAmountState.value.coerceIn(0f, 1f)
+          val u = underneathProgressState.value.coerceIn(0f, 1f)
+          val isTurning = t > 0.0005f
+          val isUnderneath = !isTurning && u > 0.0005f
 
-            // Soft curved paper highlight & crease shading across the turning sheet
+          if (isTurning && size.width > 1f) {
+            val arch = sin(t * PI).toFloat().coerceIn(0f, 1f)
+
+            // Vivid curved-paper sheen and fold crease shading across the turning page
             drawRect(
               brush =
                 Brush.horizontalGradient(
-                  0.0f to Color.Black.copy(alpha = 0.07f * arch),
-                  0.16f to Color.White.copy(alpha = 0.11f * arch),
-                  0.65f to Color.Transparent,
-                  1.0f to Color.Black.copy(alpha = 0.18f * t),
+                  0.00f to Color.Black.copy(alpha = 0.18f * arch),
+                  0.08f to Color.White.copy(alpha = 0.26f * arch),
+                  0.24f to Color.White.copy(alpha = 0.08f * arch),
+                  0.68f to Color.Transparent,
+                  1.00f to Color.Black.copy(alpha = 0.34f * t),
                 ),
             )
 
-            // Smooth drop shadow cast leftward from the lifted page edge (GPU gradient, zero jank)
-            val leftShadowW = 14.dp.toPx()
+            // Deep moving crease shadow along the lifted leading edge
+            val leftShadowW = 24.dp.toPx().coerceAtMost(size.width)
             drawRect(
               brush =
                 Brush.horizontalGradient(
                   colors =
                     listOf(
+                      Color.Black.copy(alpha = 0.28f * arch),
                       Color.Transparent,
-                      Color.Black.copy(alpha = 0.16f * arch),
                     ),
                   startX = 0f,
-                  endX = leftShadowW.coerceAtMost(size.width),
+                  endX = leftShadowW,
                 ),
               topLeft = Offset.Zero,
-              size = Size(leftShadowW.coerceAtMost(size.width), size.height),
+              size = Size(leftShadowW, size.height),
             )
 
-            // Crisp paper edge rim along the leading edge of the turning sheet
+            // Crisp paper edge rim along the turning left edge
             drawRect(
-              color = pageEdgeColor.copy(alpha = 0.80f * arch),
+              color = pageEdgeColor.copy(alpha = 0.90f * arch),
               topLeft = Offset.Zero,
-              size = Size(2.dp.toPx(), size.height),
+              size = Size(3.dp.toPx(), size.height),
             )
           } else if (isUnderneath && size.width > 1f) {
-            val u = underneathProgress.coerceIn(0f, 1f)
-            val arch = kotlin.math.sin(u * Math.PI).toFloat().coerceIn(0f, 1f)
+            val arch = sin(u * PI).toFloat().coerceIn(0f, 1f)
             val shadowEdgeX = (1f - u) * size.width
-            val shadowBandWidth = size.width * 0.34f
+            val shadowBandWidth = size.width * 0.42f
             val startX = (shadowEdgeX - shadowBandWidth * 0.5f).coerceIn(0f, size.width - 1f)
             val endX = (shadowEdgeX + shadowBandWidth * 0.5f).coerceIn(startX + 1f, size.width)
-            drawRect(color = Color.Black.copy(alpha = 0.16f * u))
+
+            // Soft page darkening underneath + sweeping cast shadow from the turning sheet above
+            drawRect(color = Color.Black.copy(alpha = 0.26f * u))
             drawRect(
               brush =
                 Brush.horizontalGradient(
                   colors =
                     listOf(
                       Color.Transparent,
-                      Color.Black.copy(alpha = 0.18f * arch),
+                      Color.Black.copy(alpha = 0.32f * arch),
                       Color.Transparent,
                     ),
                   startX = startX,
